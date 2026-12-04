@@ -6,7 +6,7 @@ import {
   type Group,
   type UpstreamInstanceConfig,
 } from "upstream-core"
-import { ALCHEMY_CU, createAdapter, matchAlchemyCapability } from "../src/index"
+import { ALCHEMY_CU, createAdapter, defaults, matchAlchemyCapability } from "../src/index"
 
 const cfg: UpstreamInstanceConfig = {
   name: "alchemy-ethereum",
@@ -207,5 +207,25 @@ describe("Alchemy capability signatures (ARCHITECTURE.md, '6.2 Sinyal mismatch k
     })
     const outcome = await adapter.attempt(group("eth_coinbase"), ctx)
     expect(outcome.kind).toBe("unsupported")
+  })
+})
+
+describe("defaults (simplified form)", () => {
+  test("declares the four measured networks, eth_* only, archive, 330 CU/s", () => {
+    expect(defaults.package).toBe("alchemy")
+    expect(Object.keys(defaults.chains).sort()).toEqual([
+      "arbitrum",
+      "base",
+      "ethereum",
+      "polygon",
+    ])
+    const ethereum = defaults.chains.ethereum!
+    expect(ethereum).toHaveLength(1)
+    expect(ethereum[0]!.url_template).toBe("https://eth-mainnet.g.alchemy.com/v2/{apikey}")
+    // Free tier: trace_* and debug_* are rejected outright, so they are
+    // never claimed here.
+    expect(ethereum[0]!.methods).toEqual(["eth_*"])
+    expect(ethereum[0]!.archive).toBe(true)
+    expect(ethereum[0]!.buckets).toEqual([{ capacity: 330, refill_per_second: 330 }])
   })
 })

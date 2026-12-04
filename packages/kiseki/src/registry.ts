@@ -10,9 +10,15 @@
  */
 
 import { AdapterRegistry } from "upstream-core"
-import { createAdapter as createAlchemyAdapter } from "upstream-alchemy"
-import { createAdapter as createAnkrAdapter } from "upstream-ankr"
-import { createAdapter as createBlockscoutAdapter } from "upstream-blockscout"
+import {
+  createAdapter as createAlchemyAdapter,
+  defaults as alchemyDefaults,
+} from "upstream-alchemy"
+import { createAdapter as createAnkrAdapter, defaults as ankrDefaults } from "upstream-ankr"
+import {
+  createAdapter as createBlockscoutAdapter,
+  defaults as blockscoutDefaults,
+} from "upstream-blockscout"
 import { createAdapter as createGenericAdapter } from "upstream-generic"
 
 /** Package name used by the `package:` config key, per provider (design.md §15). */
@@ -23,9 +29,11 @@ export const PACKAGE_BLOCKSCOUT = "blockscout"
 
 export function buildRegistry(): AdapterRegistry {
   const registry = new AdapterRegistry()
+  // `generic` declares no defaults: it stays config-driven and can only be
+  // used from the full form (see the simplified-form expansion).
   registry.register(PACKAGE_GENERIC, createGenericAdapter)
-  registry.register(PACKAGE_ALCHEMY, createAlchemyAdapter)
-  registry.register(PACKAGE_ANKR, createAnkrAdapter)
-  registry.register(PACKAGE_BLOCKSCOUT, createBlockscoutAdapter)
+  registry.register(PACKAGE_ALCHEMY, createAlchemyAdapter, alchemyDefaults)
+  registry.register(PACKAGE_ANKR, createAnkrAdapter, ankrDefaults)
+  registry.register(PACKAGE_BLOCKSCOUT, createBlockscoutAdapter, blockscoutDefaults)
   return registry
 }

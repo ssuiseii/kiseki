@@ -7,8 +7,11 @@
  *   - the default Compute Unit table (so config does not have to repeat it),
  *   - Alchemy's error signatures that the generic fallback table misses.
  *
- * The URL template still comes from config (`url_template`), because a template
- * is per network (eth-mainnet, base-mainnet, …) and belongs in deployment config.
+ * The URL template still comes from config (`url_template`) in the full form,
+ * because a template is per network (eth-mainnet, base-mainnet, …) and belongs
+ * in deployment config. The simplified form uses `defaults` below instead:
+ * the same per-network templates, declared once here for the networks the
+ * research note measured alive, so a user never has to write them.
  *
  * Source for the CU numbers: Alchemy's published compute unit cost table
  * (https://www.alchemy.com/docs/reference/compute-unit-costs), read 2026-11-21.
@@ -27,6 +30,7 @@ import {
   type AdapterFactory,
   type CapabilityErrorMatcher,
   type CostTable,
+  type ProviderDefaults,
 } from "upstream-core"
 
 /**
@@ -194,3 +198,42 @@ export const createAdapter: AdapterFactory = (cfg, deps) =>
     costs: ALCHEMY_CU,
     matchCapability: matchAlchemyCapability,
   })
+
+/* -------------------------------------------------------------------------- */
+/* Simplified-form defaults                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Free-tier defaults for the simplified form.
+ *
+ * Networks: the four the research note measured alive (`eth-mainnet`,
+ * `base-mainnet`, `arb-mainnet`, `polygon-mainnet`). Methods: `eth_*` only —
+ * `trace_*` and `debug_*` are NOT claimed, because the research note
+ * measured them rejected entirely on the Free tier (`-32600` "not available
+ * on the Free tier"); claiming them would burn CU on requests that can
+ * never succeed. Archive is full on all four chains (measured). Bucket:
+ * 330 CU/s, the example value from the full-form config.
+ *
+ * A paid plan (PAYG) that serves `trace_*`/`debug_*` is out of scope here:
+ * it uses a partial override or the full form.
+ */
+const alchemyChain = (network: string): ProviderDefaults["chains"][string] => [
+  {
+    suffix: "",
+    provider: "alchemy",
+    url_template: `https://${network}.g.alchemy.com/v2/{apikey}`,
+    methods: ["eth_*"],
+    archive: true,
+    buckets: [{ capacity: 330, refill_per_second: 330 }],
+  },
+]
+
+export const defaults: ProviderDefaults = {
+  package: "alchemy",
+  chains: {
+    ethereum: alchemyChain("eth-mainnet"),
+    base: alchemyChain("base-mainnet"),
+    arbitrum: alchemyChain("arb-mainnet"),
+    polygon: alchemyChain("polygon-mainnet"),
+  },
+}

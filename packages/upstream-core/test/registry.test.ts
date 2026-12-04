@@ -34,6 +34,29 @@ describe("AdapterRegistry (decision #37)", () => {
     registry.register("generic", stubFactory)
     expect(registry.names().sort()).toEqual(["alchemy", "generic"])
   })
+
+  test("defaults are optional per package and listed separately", () => {
+    const registry = new AdapterRegistry()
+    registry.register("alchemy", stubFactory, {
+      package: "alchemy",
+      chains: {
+        ethereum: [
+          {
+            suffix: "",
+            provider: "alchemy",
+            url_template: "https://eth-mainnet.g.alchemy.com/v2/{apikey}",
+            methods: ["eth_*"],
+            archive: true,
+            buckets: [{ capacity: 330, refill_per_second: 330 }],
+          },
+        ],
+      },
+    })
+    registry.register("generic", stubFactory)
+    expect(registry.defaults("alchemy")!.package).toBe("alchemy")
+    expect(registry.defaults("generic")).toBeUndefined()
+    expect(registry.defaultNames()).toEqual(["alchemy"])
+  })
 })
 
 describe("adapter contract (design.md §7.1)", () => {

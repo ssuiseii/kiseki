@@ -2,6 +2,8 @@
  * Config pipeline (design.md §15, implementation.md §6):
  *
  *   raw YAML ──▶ ${VAR} interpolation (missing → error, §15.1 rule 4)
+ *            ──▶ simplified-form expansion (only when the file carries a
+ *                top-level `providers` key; expands to the full form)
  *            ──▶ zod shape (#38)
  *            ──▶ cross-field validation (§15.1 rules 1–10)
  *            ──▶ build model: adapters resolved via the composition root (#37),
@@ -17,6 +19,7 @@
 import { readFileSync } from "node:fs"
 import { parse as parseYaml } from "yaml"
 import type { AdapterRegistry, CoreDeps, UpstreamAdapter } from "upstream-core"
+import { expandSimpleConfig } from "./expand"
 import { interpolateTree, type EnvSource } from "./interpolate"
 import { configSchema, type KisekiConfig, type UpstreamConfig } from "./schema"
 import {
@@ -90,8 +93,24 @@ export const loadConfigText = (text: string, options: LoadOptions): LoadedConfig
     throw new ConfigError(interpolated.errors)
   }
 
+  // Stage 2.5 — simplified-form expansion. A top-level `providers` key means
+  // the file uses the simplified form; expand it to the full form first, so
+  // the shape and cross-field stages below see exactly what the full form
+  // would have given them. A file without `providers` takes the old path.
+  let fullValue: unknown = interpolated.value
+  if (
+    typeof interpolated.value === "object" &&
+    interpolated.value !== null &&
+    !Array.isArray(interpolated.value) &&
+    "providers" in interpolated.value
+  ) {
+    const expanded = expandSimpleConfig(interpolated.value, options.registry)
+    if (!expanded.ok) throw new ConfigError(expanded.errors)
+    fullValue = expanded.value
+  }
+
   // Stage 3 — shape.
-  const parsed = configSchema.safeParse(interpolated.value)
+  const parsed = configSchema.safeParse(fullValue)
   if (!parsed.success) throw new ConfigError(zodErrors(parsed.error))
   const config = parsed.data
 

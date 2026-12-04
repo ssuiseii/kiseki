@@ -60,6 +60,9 @@ export {
 } from "./namespace"
 
 export { AdapterRegistry } from "./registry"
+export type { DefaultsIndex } from "./registry"
+
+export type { ProviderDefaults, ProviderInstanceDefaults } from "./defaults"
 
 export type { Bucket, BucketSpec, CooldownReason, KeyHealth } from "./bucket"
 export { ApiKeyState, BucketRegistry, identityKey } from "./bucket"

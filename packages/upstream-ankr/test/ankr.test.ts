@@ -12,6 +12,7 @@ import {
   ANKR_COSTS,
   ANKR_TRANSLATIONS,
   createAdapter,
+  defaults,
   matchAnkrCapability,
 } from "../src/index"
 
@@ -908,5 +909,25 @@ describe("mixed batch: canonical + raw provider + node", () => {
     expect(outcome.entries[0]!.error.code).toBe(-32602)
     expect(outcome.entries[0]!.final).toBe(true)
     expect(outcome.entries[1]!.ok).toBe(true)
+  })
+})
+
+describe("defaults (simplified form)", () => {
+  test("one entry expands to an AAPI and a node instance with different buckets", () => {
+    expect(defaults.package).toBe("ankr")
+    const ethereum = defaults.chains.ethereum!
+    expect(ethereum.map((template) => template.suffix)).toEqual(["aapi", "node"])
+    const [aapi, node] = ethereum as [typeof ethereum[0], typeof ethereum[0]]
+    expect(aapi.provider).toBe("ankr-aapi")
+    expect(aapi.url_template).toBe("https://rpc.ankr.com/multichain/{apikey}")
+    expect(aapi.methods).toEqual(["ankr_*"])
+    expect(aapi.buckets).toEqual([{ capacity: 1200, refill_per_second: 1200 }])
+    expect(node.provider).toBe("ankr-node")
+    expect(node.url_template).toBe("https://rpc.ankr.com/eth/{apikey}")
+    expect(node.methods).toEqual(["eth_*"])
+    expect(node.buckets).toEqual([
+      { capacity: 15, refill_per_second: 15 },
+      { capacity: 600, refill_per_second: 10 },
+    ])
   })
 })
