@@ -65,6 +65,7 @@ describe("parseArgs", () => {
     expect(parseArgs([], {})).toEqual({
       configPath: DEFAULT_CONFIG_PATH,
       checkOnly: false,
+      expand: false,
       help: false,
     })
   })

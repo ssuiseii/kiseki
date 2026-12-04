@@ -26,6 +26,9 @@ export type {
 export { interpolate, interpolateTree, referencedVariables } from "./interpolate"
 export type { EnvSource, InterpolateResult } from "./interpolate"
 
+export { expandSimpleConfig, formatExpandedConfig, simpleConfigSchema } from "./expand"
+export type { ExpandResult, SimpleConfig } from "./expand"
+
 export {
   RESERVED_CHAIN_NAMES,
   chainWarnings,

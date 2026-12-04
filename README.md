@@ -107,6 +107,7 @@ kiseki --config /etc/kiseki/kiseki.yaml
 |---|---|
 | `--config, -c <path>` | config file (default: `$KISEKI_CONFIG` or `./kiseki.yaml`) |
 | `--check` | validate the config and exit — handy before a systemd restart |
+| `--expand` | print the expanded config (tokens redacted) and exit |
 | `--help, -h` | usage |
 
 | Environment variable | Meaning |
@@ -121,12 +122,46 @@ You can also develop without compiling: `bun run dev` from
 
 Everything lives in one YAML file — `kiseki.yaml` in the working directory by
 default. Secrets come from the environment via `${VAR}` interpolation; a
-missing variable is a startup error, not a silent empty key. Start from
-[`kiseki.yaml`](kiseki.yaml) at the repo root — it's a complete, commented
-example covering multi-key pools, shared buckets across chains, and per-provider
-cost overrides.
+missing variable is a startup error, not a silent empty key.
 
-A minimal taste:
+The simplest way to start is the simplified form in
+[`kiseki.simple.yaml`](kiseki.simple.yaml): define each provider's keys once,
+then list the providers each chain uses. URLs, methods, archive flags, and
+buckets come from the provider packages' defaults (Free tier), so there is
+nothing to fill in per chain:
+
+```yaml
+server:
+  auth:
+    keys:
+      - { token: "${KISEKI_KEY_MAIN}", label: main }
+
+providers:
+  alchemy:
+    apikeys: ["${ALCHEMY_KEY_A}", "${ALCHEMY_KEY_B}"]
+  ankr:
+    apikeys: ["${ANKR_KEY}"]
+  blockscout:
+    apikeys: ["${BLOCKSCOUT_API_KEY}"]
+
+chains:
+  ethereum:
+    upstreams: [alchemy, ankr, blockscout]
+  base:
+    upstreams: [alchemy, ankr, blockscout]
+```
+
+That expands to the full form before validation — Ankr becomes two instances
+per chain (Advanced API + node), Blockscout on Base goes straight to the
+public per-instance host, and Alchemy claims `eth_*` only (Free tier rejects
+`trace_*` and `debug_*`). Run `kiseki --expand` to see the expansion with
+tokens redacted. Costs follow the provider tables, not the tuned overrides in
+the full example below; a paid plan, a different bucket, or a narrowed method
+list needs a partial override on the chain entry or the full form.
+
+The full form in [`kiseki.yaml`](kiseki.yaml) is a complete, commented
+example covering multi-key pools, shared buckets across chains, and per-provider
+cost overrides:
 
 ```yaml
 server:

@@ -15,7 +15,7 @@
  */
 
 import { resolve } from "node:path"
-import { loadConfigFile, formatSharedIdentity } from "./config/index"
+import { formatExpandedConfig, loadConfigFile, formatSharedIdentity } from "./config/index"
 import { createJsonLogger, collectSecrets, type JsonLoggerOptions } from "./observ/logger"
 import { createMetrics, metricKeyId, type Metrics } from "./observ/metrics"
 import { buildRegistry } from "./registry"
@@ -29,17 +29,24 @@ export type CliOptions = {
   configPath: string
   /** `--check` validates and exits; useful in CI and before a systemd restart. */
   checkOnly: boolean
+  /**
+   * `--expand` loads the config and prints the expanded full form, then
+   * exits. For a simplified config this is the only way to see the
+   * instances, URLs, and buckets the defaults produced.
+   */
+  expand: boolean
   /** `--help`. */
   help: boolean
 }
 
-/** Parse `--config <path>` / `KISEKI_CONFIG` / `--check` / `--help`. */
+/** Parse `--config <path>` / `KISEKI_CONFIG` / `--check` / `--expand` / `--help`. */
 export const parseArgs = (
   argv: readonly string[],
   env: Record<string, string | undefined> = process.env,
 ): CliOptions => {
   let configPath = env.KISEKI_CONFIG ?? DEFAULT_CONFIG_PATH
   let checkOnly = false
+  let expand = false
   let help = false
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -60,20 +67,25 @@ export const parseArgs = (
       checkOnly = true
       continue
     }
+    if (arg === "--expand") {
+      expand = true
+      continue
+    }
     if (arg === "--help" || arg === "-h") {
       help = true
     }
   }
 
-  return { configPath, checkOnly, help }
+  return { configPath, checkOnly, expand, help }
 }
 
 export const USAGE = `kiseki — blockchain RPC proxy
 
-Usage: kiseki [--config <path>] [--check]
+Usage: kiseki [--config <path>] [--check] [--expand]
 
   --config, -c <path>   config file (default: $KISEKI_CONFIG or ./kiseki.yaml)
   --check               validate the config and exit
+  --expand              print the expanded config (tokens redacted) and exit
   --help, -h            show this message
 
 Environment:
@@ -272,6 +284,17 @@ export const main = async (
   }
 
   const configPath = resolve(options.configPath)
+
+  if (options.expand) {
+    try {
+      const loaded = loadConfigFile(configPath, { env, registry: buildRegistry() })
+      process.stdout.write(formatExpandedConfig(loaded.config))
+      return 0
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+      return 1
+    }
+  }
 
   if (options.checkOnly) {
     try {

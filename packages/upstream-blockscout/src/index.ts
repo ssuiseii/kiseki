@@ -11,11 +11,13 @@
  *     kiseki-chain → numeric chainId map, and the per-instance browser header
  *     set that passes Cloudflare where a bare User-Agent is rejected.
  *
- * The URL template stays in config (`url_template`): which host serves which
- * chain is a deployment fact, not a package fact. One instance serves one
- * chain: the universal host with the chainId in the path
+ * The URL template stays in config (`url_template`) in the full form: which
+ * host serves which chain is a deployment fact, not a package fact. One
+ * instance serves one chain: the universal host with the chainId in the path
  * (`https://api.blockscout.com/{chainId}/api/v2`), or the public per-instance
  * host (`https://{chain}.blockscout.com/api/v2`) for a featured chain.
+ * The simplified form uses `defaults` below instead, which declares the
+ * same hosts once here.
  *
  * Sources, measured 2026-12-04/05 — see notes/research-notes/blockscout-provider.md:
  *  - cost 20 credits per standard call, free tier 5 RPS (response headers
@@ -42,6 +44,8 @@ import {
   type CapabilityErrorMatcher,
   type CostTable,
   type MethodTranslation,
+  type ProviderDefaults,
+  type ProviderInstanceDefaults,
 } from "upstream-core"
 import { z } from "zod"
 
@@ -809,3 +813,70 @@ export const createAdapter: AdapterFactory = (cfg, deps) =>
     headers: headersFor(cfg.url_template),
     translations: BLOCKSCOUT_TRANSLATIONS,
   })
+
+/* -------------------------------------------------------------------------- */
+/* Simplified-form defaults                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Free-tier defaults for the simplified form.
+ *
+ * Every chain in `BLOCKSCOUT_CHAIN_IDS` gets a universal-host instance
+ * (bucket 100.000 credits, refill 100). A public per-instance host is
+ * added only where one is measured: `eth.blockscout.com` and
+ * `base.blockscout.com` (full browser header set, measured 2026-12-05).
+ * Public hosts for other featured chains (Polygon, zkSync) are unmeasured,
+ * so those chains get the universal instance only until measured — the
+ * 402 regroup then has no public candidate there, exactly as in the
+ * full-form example.
+ *
+ * Base is public-only: it is a verified featured chain, so the universal
+ * host deterministically answers 402 there and is not a useful candidate.
+ * The public instance uses the synthetic public key, costs 0, and its
+ * bucket (180, refill 3) is only a safety valve.
+ */
+const universalInstance = (chainId: number): ProviderInstanceDefaults => ({
+  suffix: "",
+  provider: "blockscout",
+  url_template: `https://api.blockscout.com/${chainId}/api/v2`,
+  methods: ["blockscout_*"],
+  archive: false,
+  buckets: [{ capacity: 100000, refill_per_second: 100 }],
+})
+
+const publicInstance = (host: string): ProviderInstanceDefaults => ({
+  suffix: "public",
+  provider: "blockscout",
+  url_template: `https://${host}/api/v2`,
+  methods: ["blockscout_*"],
+  archive: false,
+  buckets: [{ capacity: 180, refill_per_second: 3 }],
+  costs: { "blockscout_*": 0 },
+  publicKey: true,
+})
+
+/** Public per-instance hosts measured from this repo (chain → host). */
+const PUBLIC_HOSTS: Readonly<Record<string, string>> = {
+  ethereum: "eth.blockscout.com",
+  base: "base.blockscout.com",
+}
+
+const blockscoutChains = (): ProviderDefaults["chains"] => {
+  const chains: Record<string, ProviderInstanceDefaults[]> = {}
+  for (const [chain, chainId] of Object.entries(BLOCKSCOUT_CHAIN_IDS)) {
+    const host = PUBLIC_HOSTS[chain]
+    if (chain === "base" && host !== undefined) {
+      chains[chain] = [publicInstance(host)]
+    } else if (host !== undefined) {
+      chains[chain] = [universalInstance(chainId), publicInstance(host)]
+    } else {
+      chains[chain] = [universalInstance(chainId)]
+    }
+  }
+  return chains
+}
+
+export const defaults: ProviderDefaults = {
+  package: "blockscout",
+  chains: blockscoutChains(),
+}

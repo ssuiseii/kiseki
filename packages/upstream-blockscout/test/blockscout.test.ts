@@ -10,6 +10,7 @@ import {
   BLOCKSCOUT_CHAIN_IDS,
   BLOCKSCOUT_COSTS,
   createAdapter,
+  defaults,
   matchBlockscoutCapability,
 } from "../src/index"
 
@@ -1470,5 +1471,36 @@ describe("kiseki_getAddressCounters (Phase 2)", () => {
     expect(calls).toHaveLength(0)
     expect(registry.peek("blockscout", "KEY")!.credits(0)).toEqual([100_000])
     expect(outcome.kind).toBe("domain_error")
+  })
+})
+
+describe("defaults (simplified form)", () => {
+  test("every chain id in the map gets a universal instance, except Base", () => {
+    expect(defaults.package).toBe("blockscout")
+    for (const [chain, chainId] of Object.entries(BLOCKSCOUT_CHAIN_IDS)) {
+      if (chain === "base") continue // public-only (see the next test)
+      const templates = defaults.chains[chain]!
+      expect(templates.length).toBeGreaterThanOrEqual(1)
+      expect(templates[0]!.url_template).toContain(`/api.blockscout.com/${chainId}/api/v2`)
+    }
+  })
+
+  test("Base is public-only; ethereum keeps both hosts", () => {
+    const base = defaults.chains.base!
+    expect(base).toHaveLength(1)
+    expect(base[0]!.suffix).toBe("public")
+    expect(base[0]!.url_template).toBe("https://base.blockscout.com/api/v2")
+    expect(base[0]!.publicKey).toBe(true)
+    expect(base[0]!.costs).toEqual({ "blockscout_*": 0 })
+    expect(base[0]!.buckets).toEqual([{ capacity: 180, refill_per_second: 3 }])
+
+    const ethereum = defaults.chains.ethereum!
+    expect(ethereum.map((template) => template.suffix)).toEqual(["", "public"])
+    expect(ethereum[1]!.url_template).toBe("https://eth.blockscout.com/api/v2")
+  })
+
+  test("featured chains without a measured public host get the universal host only", () => {
+    expect(defaults.chains.polygon!.map((template) => template.suffix)).toEqual([""])
+    expect(defaults.chains.zksync!.map((template) => template.suffix)).toEqual([""])
   })
 })

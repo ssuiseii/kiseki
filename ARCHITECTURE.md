@@ -804,6 +804,9 @@ YAML mentah
 interpolasi ${VAR}          config/interpolate.ts
   │  variabel yang tidak ada = error fatal, bukan string kosong
   ▼
+expansion bentuk sederhana  config/expand.ts (hanya bila berkas memakai
+  │  kunci top-level `providers`; bentuk lengkap melewati tahap ini)
+  ▼
 validasi bentuk (zod)       config/schema.ts
   │  strict object: kunci tak dikenal ditolak
   ▼
@@ -819,6 +822,37 @@ Runtime                     runtime.ts
 Skema bersifat strict dengan alasan operasional: field yang salah ketik (misalnya
 `arcive: true`) tidak boleh diam-diam membuat upstream kehilangan kapabilitas arsip
 dan baru ketahuan sebagai capability mismatch di runtime.
+
+### Bentuk sederhana
+
+Berkas yang memakai kunci top-level `providers` memakai bentuk sederhana:
+apikey didefinisikan sekali per provider, chain hanya menyebut nama provider,
+dan sisanya — URL template, method, archive, bucket — berasal dari deskriptor
+default yang diekspor tiap provider package (`defaults` di samping
+`createAdapter`), dibaca expansion lewat composition root. Deskriptor itu
+menggambarkan Free tier saja: Alchemy mengklaim `eth_*` (bukan `trace_*` /
+`debug_*`, yang ditolak di Free tier), Ankr mekar menjadi dua instance per
+chain (Advanced API dan node, dengan identitas bucket berbeda), dan Blockscout
+di Base hanya membuat instance public per-instance (host universal di sana
+menjawab 402 secara deterministik), sementara chain lain mendapat instance
+universal plus public sebagai kandidat regroup 402. Provider generik tidak
+punya deskriptor dan hanya bisa dipakai dari bentuk lengkap.
+
+Expansion berjalan sebelum validasi bentuk dan lintas-field, sehingga hasil
+expansion diperlakukan persis seperti bentuk lengkap yang ditulis tangan:
+aturan keunikan nama, konsistensi label identitas `(provider, token)`, dan
+sharing bucket lintas chain semuanya berlaku; label apikey diambil dari
+posisi key di array (`a`, `b`, …) agar stabil di semua chain dan reload.
+Kombinasi provider dan chain yang tidak ada di deskriptor adalah startup
+error yang menyebut provider, chain, dan daftar chain yang didukung. Override
+parsial di daftar upstream satu chain hanya boleh mengubah `methods`,
+`archive`, `costs`, `url_template`, `timeout_ms`, dan
+`counts_batch_as_one_request` — `buckets` tidak boleh di-override per chain,
+dan `methods` / `archive` / `url_template` tidak boleh di-override untuk
+provider yang mekar menjadi beberapa instance. Biaya bentuk sederhana
+mengikuti tabel provider, bukan override contoh lengkap. Perintah
+`kiseki --expand` mencetak hasil expansion dengan semua token di-redact,
+agar default yang salah tetap bisa di-debug tanpa membocorkan secret.
 
 Validasi lintas-field menegakkan aturan yang tidak bisa dinyatakan oleh skema:
 
@@ -848,6 +882,9 @@ Yang penting dipahami dari konfigurasi adalah konsepnya, bukan nilai contohnya:
 | `defaults.timeouts` | Timeout default dan timeout kelas berat, beserta daftar pola kelas berat |
 | `defaults.blocked_methods` | Metode yang ditolak kebijakan sebelum routing |
 | `chains.<nama>.upstreams[]` | Instance upstream yang melayani chain tersebut |
+| `providers` (bentuk sederhana) | Definisi apikey sekali per provider; kunci top-level ini menandai berkas memakai bentuk sederhana |
+| `providers.<nama>.apikeys[]` | Token per provider; string memakai bucket default, objek meng-override bucket key itu secara global |
+| `chains.<nama>.upstreams[]` (bentuk sederhana) | Nama provider, atau partial override atas default provider itu di chain ini |
 | `upstreams[].provider` | Identitas bucket. Sama di dua chain berarti bucket dibagi; berbeda berarti terpisah |
 | `upstreams[].package` | Adapter mana yang membangun instance ini (§3.2) |
 | `upstreams[].url_template` | URL dengan placeholder `{apikey}` |

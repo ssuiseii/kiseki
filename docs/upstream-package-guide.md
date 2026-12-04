@@ -666,7 +666,10 @@ Jalankan per package: `bun test packages/upstream-example`. Seluruh monorepo:
 `register` — tidak ada perubahan lain di mana pun:
 
 ```ts
-import { createAdapter as createExampleAdapter } from "upstream-example"
+import {
+  createAdapter as createExampleAdapter,
+  defaults as exampleDefaults,
+} from "upstream-example"
 
 export const PACKAGE_EXAMPLE = "example"
 
@@ -675,7 +678,7 @@ export function buildRegistry(): AdapterRegistry {
   registry.register(PACKAGE_GENERIC, createGenericAdapter)
   registry.register(PACKAGE_ALCHEMY, createAlchemyAdapter)
   registry.register(PACKAGE_ANKR, createAnkrAdapter)
-  registry.register(PACKAGE_EXAMPLE, createExampleAdapter)   // ← satu baris baru
+  registry.register(PACKAGE_EXAMPLE, createExampleAdapter, exampleDefaults)   // ← satu baris baru
   return registry
 }
 ```
@@ -683,6 +686,16 @@ export function buildRegistry(): AdapterRegistry {
 Nama yang diregister = nilai yang sah untuk config `package:`. Nilai yang tidak
 teregister → error startup (bukan silent fallback), dengan pesan yang menyebut
 paket apa saja yang terdaftar.
+
+Argumen ketiga `register` — `defaults: ProviderDefaults` — bersifat opsional
+dan menyatakan default bentuk sederhana untuk package ini: chain yang
+didukung, URL template per chain, method, archive, dan bucket per instance.
+Package yang mengekspornya bisa dipakai dari bentuk sederhana (`providers` +
+`chains`); package tanpanya — `generic` — hanya bisa dipakai dari bentuk
+lengkap. Default menggambarkan Free tier saja dan angkanya harus berasal
+dari riset provider; bila provider mekar menjadi beberapa instance per chain
+(Ankr: Advanced API + node), tiap instance dinyatakan terpisah dengan
+identitas bucketnya sendiri.
 
 ### 9.2 Pakai di `kiseki.yaml`
 
@@ -735,6 +748,9 @@ atau regroup ke upstream lain (runtime).
 
 - [ ] `src/index.ts` mengekspor `createAdapter: AdapterFactory` (satu file,
       tanpa logika routing)
+- [ ] Bila package bisa dipakai dari bentuk sederhana: `src/index.ts` mengekspor
+      `defaults: ProviderDefaults` (Free tier saja, angka dari riset provider)
+      dan didaftarkan sebagai argumen ketiga `register` (§9.1)
 - [ ] `package.json` mengikuti pola §3; hanya dep `upstream-core`
 - [ ] Tidak ada file di luar package yang berubah **kecuali**
       `packages/kiseki/src/registry.ts` (dua baris) — bila lebih, jelaskan kenapa

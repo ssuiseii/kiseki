@@ -1,0 +1,54 @@
+# kiseki.simple.yaml — minimal config, simplified form.
+#
+# Keys are defined once per provider under `providers`; each chain only
+# names the providers it uses. Everything else — URL, methods, archive,
+# buckets — comes from the provider package's defaults (Free tier), so
+# there is nothing to fill in per chain.
+#
+# The full form lives in `kiseki.yaml`. A file uses one form or the other,
+# never both. Run `kiseki --expand --config kiseki.simple.yaml` to see the
+# full config this expands to (tokens redacted).
+#
+# Secrets come from the environment via ${VAR}. A missing variable is a
+# startup error — the process refuses to run with an empty key rather than
+# silently sending anonymous requests.
+#
+# Differences from the full form, stated plainly:
+# - Costs follow the provider tables (Alchemy eth_call 26 CU), not the
+#   per-instance overrides in `kiseki.yaml` (eth_call 2). Override with
+#   `costs:` on a chain entry if you need the tuned values.
+# - Alchemy claims `eth_*` only on the Free tier: `trace_*` and `debug_*`
+#   are rejected by Alchemy on that tier, so they are not claimed here.
+#   A paid plan needs a partial override or the full form.
+# - Blockscout on Base goes straight to the public per-instance host:
+#   Base is a featured chain, so the universal host deterministically
+#   answers 402 there. Other chains keep both hosts (universal first,
+#   public as the 402 regroup candidate).
+
+server:
+  auth:
+    keys:
+      - token: "${KISEKI_KEY_MAIN}"
+        label: main
+
+providers:
+  alchemy:
+    apikeys:
+      - "${ALCHEMY_KEY_A}"
+      - "${ALCHEMY_KEY_B}"
+  ankr:
+    apikeys: ["${ANKR_KEY}"]
+  blockscout:
+    apikeys: ["${BLOCKSCOUT_API_KEY}"]
+
+chains:
+  ethereum:
+    upstreams:
+      - alchemy
+      - ankr
+      - blockscout
+  base:
+    upstreams:
+      - alchemy
+      - ankr
+      - blockscout
