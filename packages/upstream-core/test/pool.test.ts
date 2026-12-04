@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { BucketRegistry } from "../src/bucket"
 import { buildCostResolver } from "../src/cost"
+import { parseCanonicalParams } from "../src/namespace"
 import { ApikeyPool, buildBody, createPoolAdapter, type PoolObserver } from "../src/pool"
 import type { Group, GroupItem } from "../src/types/group"
 import { silentLogger, type Logger } from "../src/types/logger"
@@ -1505,5 +1506,214 @@ describe("pool: old behaviour is unchanged (Validasi #10)", () => {
     clock.set(20_000)
     await pool.attempt(group([groupItem(0, "eth_blockNumber")]), ctx(clock.now))
     expect(state().activeCooldownReason(20_000)).toBe("misconfigured")
+  })
+})
+
+describe("pool: HTTP transport (transport: \"http\")", () => {
+  const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+
+  /**
+   * A minimal REST provider: one http translation (native balance) and one
+   * that signals unservable params (transfers with a block filter). The
+   * engine, not the provider, owns the GET, the classification and the regroup.
+   */
+  const HTTP_TRANSLATIONS = [
+    {
+      canonical: "kiseki_getNativeBalance",
+      upstream: "example_getNativeBalance",
+      transport: "http",
+      buildHttpRequest: (params: readonly unknown[], chain: string) => {
+        const parsed = parseCanonicalParams("kiseki_getNativeBalance", params)
+        if (parsed === undefined) return undefined
+        if (chain !== "ethereum") return undefined
+        return { path: `/addresses/${parsed.address}` }
+      },
+      mapResponse: (result: unknown, params: readonly unknown[], chain: string) => {
+        const parsed = parseCanonicalParams("kiseki_getNativeBalance", params)
+        if (parsed === undefined) throw new Error("missing canonical params")
+        const body = result as { coin_balance: string }
+        return { chain, address: parsed.address, balance: { value: body.coin_balance, valueRaw: "0x0" } }
+      },
+    },
+    {
+      canonical: "kiseki_getTokenTransfers",
+      upstream: "example_getTokenTransfers",
+      transport: "http",
+      buildHttpRequest: (params: readonly unknown[]) => {
+        const parsed = parseCanonicalParams("kiseki_getTokenTransfers", params)
+        if (parsed === undefined) return undefined
+        if (parsed.fromBlock !== undefined) return { unservable: "fromBlock" }
+        return {
+          path: `/addresses/${parsed.address}/token-transfers`,
+          query: { type: "ERC-20" },
+        }
+      },
+      mapResponse: (_result: unknown, _params: readonly unknown[], chain: string) => ({
+        chain,
+        transfers: [],
+        nextPage: null,
+      }),
+    },
+  ] as const
+
+  const httpCfg = {
+    name: "example-ethereum",
+    provider: "example",
+    package: "example",
+    url_template: "https://rest.example/api/v2",
+    apikeys: [{ token: "KEY_A", label: "a", buckets: [{ capacity: 100, refill_per_second: 10 }] }],
+    methods: ["example_*"],
+    archive: false,
+  }
+
+  const httpAdapter = (responses: FakeResponse[], hooks: Record<string, unknown> = {}) => {
+    const clock = makeClock()
+    const registry = new BucketRegistry(clock.now)
+    const { fetchImpl, calls } = makeFetch(responses)
+    const adapter = createPoolAdapter(
+      httpCfg,
+      { bucketRegistry: registry, logger: silentLogger, now: clock.now, fetchImpl },
+      { costs: { "example_*": 5 }, translations: HTTP_TRANSLATIONS as never, ...hooks },
+    )
+    return { adapter, registry, calls, clock }
+  }
+
+  const canonicalItem = (
+    originalIndex: number,
+    method: string,
+    params: unknown[],
+  ): GroupItem => ({ originalIndex, id: originalIndex, method, params, historical: false })
+
+  test("an http translation is advertised like a jsonrpc one", () => {
+    const { adapter } = httpAdapter([])
+    expect(adapter.capability().methods).toContain("kiseki_getNativeBalance")
+    expect(adapter.capability().methods).toContain("kiseki_getTokenTransfers")
+  })
+
+  test("one GET per item, charged under the upstream name, result mapped", async () => {
+    const { adapter, registry, calls, clock } = httpAdapter([
+      { kind: "json", body: { coin_balance: "5806026381237777884" } },
+    ])
+    const outcome = await adapter.attempt(
+      group([canonicalItem(0, "kiseki_getNativeBalance", [{ address: VITALIK }])]),
+      ctx(clock.now),
+    )
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.url).toBe(`https://rest.example/api/v2/addresses/${VITALIK}`)
+    expect(calls[0]!.body).toBeNull()
+    expect(registry.peek("example", "KEY_A")!.credits(0)).toEqual([95])
+    expect(outcome).toEqual({
+      kind: "success",
+      entries: [
+        {
+          originalIndex: 0,
+          ok: true,
+          result: {
+            chain: "ethereum",
+            address: VITALIK,
+            balance: { value: "5806026381237777884", valueRaw: "0x0" },
+          },
+        },
+      ],
+    })
+  })
+
+  test("an unservable item regroups with cap params: no fetch, no quota", async () => {
+    const { adapter, registry, calls, clock } = httpAdapter([
+      { kind: "json", body: { items: [], next_page_params: null } },
+    ])
+    const outcome = await adapter.attempt(
+      group([
+        canonicalItem(0, "kiseki_getTokenTransfers", [
+          { address: VITALIK, fromBlock: "0x100" },
+        ]),
+      ]),
+      ctx(clock.now),
+    )
+    expect(calls).toHaveLength(0)
+    expect(registry.peek("example", "KEY_A")!.credits(0)).toEqual([100])
+    expect(outcome).toEqual({
+      kind: "unsupported",
+      items: [
+        {
+          originalIndex: 0,
+          method: "kiseki_getTokenTransfers",
+          cap: "params",
+          providerError: {
+            code: -32603,
+            message: "params not servable by upstream",
+            data: { method: "kiseki_getTokenTransfers", detail: "fromBlock" },
+          },
+        },
+      ],
+    })
+  })
+
+  test("a mixed group sends the GETs first, then one POST batch", async () => {
+    const { adapter, calls, clock } = httpAdapter([
+      { kind: "json", body: { coin_balance: "1" } },
+      { kind: "json", body: okResult(1, "0x1234") },
+    ])
+    const outcome = await adapter.attempt(
+      group([
+        canonicalItem(0, "kiseki_getNativeBalance", [{ address: VITALIK }]),
+        groupItem(1, "eth_blockNumber"),
+      ]),
+      ctx(clock.now),
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.url).toBe(`https://rest.example/api/v2/addresses/${VITALIK}`)
+    expect(calls[0]!.body).toBeNull()
+    expect(calls[1]!.url).toBe("https://rest.example/api/v2")
+    expect(outcome.kind).toBe("success")
+    if (outcome.kind !== "success") return
+    expect(outcome.entries).toHaveLength(2)
+  })
+
+  test("a 402 the matcher recognises becomes a mismatch; otherwise a rate limit", async () => {
+    const featured = async () => {
+      const { adapter, clock } = httpAdapter(
+        [
+          {
+            kind: "json",
+            status: 402,
+            body: {
+              error:
+                "Featured chain 8453 requires one of the following plans: Builder, Business, Pro",
+              source: "internal",
+            },
+          },
+        ],
+        {
+          matchCapability: (error: { message: string }) =>
+            /featured chain \d+ requires one of the following plans/.test(
+              error.message.toLowerCase(),
+            )
+              ? "method"
+              : null,
+        },
+      )
+      return adapter.attempt(
+        group([canonicalItem(0, "kiseki_getNativeBalance", [{ address: VITALIK }])]),
+        ctx(clock.now),
+      )
+    }
+    const outcome = await featured()
+    expect(outcome.kind).toBe("unsupported")
+    if (outcome.kind !== "unsupported") return
+    expect(outcome.items[0]).toMatchObject({ cap: "method" })
+
+    const { adapter, clock } = httpAdapter([
+      {
+        kind: "json",
+        status: 402,
+        body: { error: "Proceed with API key or make a X402 payment to continue" },
+      },
+    ])
+    const noKey = await adapter.attempt(
+      group([canonicalItem(0, "kiseki_getNativeBalance", [{ address: VITALIK }])]),
+      ctx(clock.now),
+    )
+    expect(noKey.kind).toBe("rate_limited")
   })
 })

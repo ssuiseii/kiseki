@@ -95,6 +95,27 @@ chains:
         methods: ["eth_*"]
         archive: false
 
+      # ── Blockscout, universal host (Phase 1) ─────────────────────────────
+      # Serves kiseki_getTransactionsByAddress, kiseki_getTokenTransfers and
+      # kiseki_getNativeBalance at 20 credits/call (measured 2026-12-05), so it
+      # wins the larger traffic share over Ankr's 700-credit AAPI. Coverage of
+      # `kiseki_*` is DERIVED from the package translation table — never list
+      # kiseki_* here. The key is sent as an Authorization header, not in the
+      # URL, so `url_template` carries no {apikey} placeholder (allowed with
+      # exactly one apikey). See the proposal "Blockscout sebagai upstream
+      # kanonik" for the measured cost and the featured-chain routing rule.
+      - name: blockscout-ethereum
+        provider: blockscout
+        package: blockscout
+        url_template: "https://api.blockscout.com/1/api/v2"
+        apikeys:
+          - token: "${BLOCKSCOUT_API_KEY}"
+            label: main
+            buckets:
+              - { capacity: 100000, refill_per_second: 100 }  # credits
+        methods: ["blockscout_*"]
+        archive: false
+
   base:
     upstreams:
       - name: alchemy-base
@@ -107,6 +128,39 @@ chains:
               buckets: [{ capacity: 330, refill_per_second: 330 }] }
         methods: ["eth_*", "debug_*"]
         archive: true
+
+      # ── Blockscout on base: universal is the primary, public is the fallback
+      # for the 402 featured-chain regroup ──────────────────────────────────
+      # The universal host answers 402 "Featured chain 8453 requires one of the
+      # following plans" on the free tier; that 402 regroups the item to the
+      # public per-instance below, which sends the full browser header set that
+      # passes Cloudflare (measured 2026-12-05). The public instance carries a
+      # placeholder token and cost 0: the public API has no credits, the bucket
+      # (180, the observed per-instance limit) is only a safety valve.
+      - name: blockscout-base
+        provider: blockscout
+        package: blockscout
+        url_template: "https://api.blockscout.com/8453/api/v2"
+        apikeys:
+          - token: "${BLOCKSCOUT_API_KEY}"
+            label: main
+            buckets:
+              - { capacity: 100000, refill_per_second: 100 }  # credits
+        methods: ["blockscout_*"]
+        archive: false
+
+      - name: blockscout-base-public
+        provider: blockscout
+        package: blockscout
+        url_template: "https://base.blockscout.com/api/v2"
+        apikeys:
+          - token: "public"
+            label: public
+            buckets:
+              - { capacity: 180, refill_per_second: 3 }
+        methods: ["blockscout_*"]
+        archive: false
+        costs: { "blockscout_*": 0 }
 
 limits:
   max_total_attempts: 0        # 0 = unlimited (default); >0 = safety valve

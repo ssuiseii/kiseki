@@ -16,7 +16,18 @@
 
 import type { JsonRpcError } from "./types/jsonrpc"
 
-export type CapabilityCap = "method" | "archive"
+/**
+ * The dimension of capability a mismatch proves missing — or the reason an item
+ * regrouped without proving anything about the instance.
+ *
+ *  - `method` / `archive`: proven at runtime, recorded as a note.
+ *  - `params`: the request's PARAMETERS cannot be represented by this upstream
+ *    (e.g. a block-range filter a REST API has no query for). Nothing about the
+ *    instance is proven — an unfiltered request may still be served — so no
+ *    runtime note is ever recorded for it. The regroup still happens, and the
+ *    item's per-request `tried` set keeps the loop terminating.
+ */
+export type CapabilityCap = "method" | "archive" | "params"
 
 /**
  * Provider hook. Returns the capability dimension the error proves missing, or
@@ -113,6 +124,11 @@ export class RuntimeNotes {
   private readonly nonArchive = new Set<string>()
 
   note(instance: string, cap: CapabilityCap, method?: string): void {
+    // A param-scoped regroup proves nothing about the instance: the next
+    // request with servable params must still reach it. Recording a note here
+    // would silently take the method away from this instance after one
+    // filtered request, including for requests it serves fine.
+    if (cap === "params") return
     if (cap === "archive") {
       this.nonArchive.add(instance)
       return

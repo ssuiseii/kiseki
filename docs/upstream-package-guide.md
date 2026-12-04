@@ -362,11 +362,22 @@ export type MethodTranslation = {
   canonical: string    // "kiseki_getTokenTransfers"
   upstream: string     // "ankr_getTokenTransfers"
   /** Params kanonik → params provider. `undefined` = params client invalid. */
-  mapRequest(params: readonly unknown[], chain: string): unknown | undefined
+  mapRequest?(params: readonly unknown[], chain: string): unknown | undefined
   /** Hasil provider → hasil kanonik. Hanya untuk respons sukses. */
   mapResponse(result: unknown, params: readonly unknown[], chain: string): unknown
-  /** Default "jsonrpc". "http" belum diimplementasi (lihat di bawah). */
+  /** Default "jsonrpc". "http" = satu GET per item (lihat di bawah). */
   transport?: "jsonrpc" | "http"
+  /**
+   * Wajib untuk `transport: "http"`: params kanonik → request REST.
+   * `{ path, query?, refererPath? }` = kirim satu GET; `{ unservable: detail }`
+   * = params valid kanonik tapi tidak bisa diwakili provider ini — item di-regroup
+   * ke upstream lain, bukan error final; `undefined` = params client invalid.
+   * `detail` menyebut FIELD-nya saja, bukan nilai (`"fromBlock"`, `"contract"`).
+   */
+  buildHttpRequest?(
+    params: readonly unknown[],
+    chain: string,
+  ): HttpRequestDescriptor | { unservable: string } | undefined
 }
 ```
 
@@ -439,22 +450,42 @@ Konsekuensi yang perlu disadari:
   kanonik mewajibkan field `chain`, sedangkan payload provider sering tidak
   memuatnya (dan halaman kosong tidak memuat apa pun). Jangan menebak chain dari
   payload; pakai argumen itu.
-- **`transport: "http"` (REST) belum diimplementasi.** Entri seperti itu tidak
-  diiklankan di `capability()`, dan bila tetap terpanggil dijawab `-32603` tanpa
-  mengirim request. Hanya `"jsonrpc"` (default) yang jalan. Jangan menulis entri
-  REST sebelum engine-nya ada — ia akan tampak seperti fitur yang tidak pernah
-  aktif.
+- **`transport: "http"` (REST) mengirim satu GET per item.** Engine membangun
+  URL dari `url_template` instance + `path`/`query` dari `buildHttpRequest`,
+  memakai timeout dan klasifikasi kegagalan yang sama dengan POST JSON, lalu
+  `mapResponse` menerima body JSON yang sudah di-parse. Entri `http` diiklankan
+  di `capability()` seperti entri `jsonrpc`. Klasifikasi respons REST
+  (`classifyRest`, `packages/upstream-core/src/result.ts`): 2xx + body JSON =
+  hasil; 422 `errors`-array = domain error final; 429 = rate-limited; 403/5xx/
+  timeout/disconnect = server error (sick); 4xx lain dengan body
+  `{"error": string}` = lewat matcher kapabilitas dulu, lalu domain error final
+  — kecuali 402 yang tidak dikenali matcher = rate-limited.
+- **Sinyal regroup berbasis parameter.** Bila params valid kanonik tapi tidak
+  bisa diwakili provider ini (mis. Blockscout tidak punya `fromBlock`/`toBlock`
+  atau filter `contract`), `buildHttpRequest` mengembalikan
+  `{ unservable: "<field>" }`. Engine mengubahnya menjadi `unsupported` dengan
+  cap `"params"`: item di-regroup ke upstream lain dan **tidak ada** runtime
+  note yang dicatat — regroup ini tidak membuktikan apa pun tentang instance,
+  jadi request tanpa filter berikutnya tetap mencapai upstream yang sama.
+  Jangan pakai sinyal ini untuk params client yang invalid: itu tetap
+  `undefined` → domain error final `-32602`.
 
-Enam method kanonik yang sudah didefinisikan:
+Dua belas method kanonik yang sudah didefinisikan:
 
 | Method kanonik | Dilayani oleh |
 |---|---|
-| `kiseki_getTokenTransfers` | `upstream-ankr` |
-| `kiseki_getTransactionsByAddress` | `upstream-ankr` |
+| `kiseki_getTokenTransfers` | `upstream-ankr`, `upstream-blockscout` (ERC-20 saja) |
+| `kiseki_getTransactionsByAddress` | `upstream-ankr`, `upstream-blockscout` |
 | `kiseki_getAccountBalance` | `upstream-ankr` |
 | `kiseki_getNFTsByOwner` | `upstream-ankr` |
 | `kiseki_getNFTMetadata` | `upstream-ankr` |
 | `kiseki_getTokenPrice` | `upstream-ankr` |
+| `kiseki_getNativeBalance` | `upstream-blockscout` (hanya Blockscout) |
+| `kiseki_getInternalTransactionsByAddress` | `upstream-blockscout` (hanya Blockscout) |
+| `kiseki_getInternalTransactionsByTransaction` | `upstream-blockscout` (hanya Blockscout) |
+| `kiseki_getTransactionByHash` | `upstream-blockscout` (hanya Blockscout) |
+| `kiseki_getBlockByNumber` | `upstream-blockscout` (hanya Blockscout) |
+| `kiseki_getAddressCounters` | `upstream-blockscout` (hanya Blockscout) |
 
 **Contoh nyata: `packages/upstream-ankr`** — baca berkas itu sebelum menulis
 translasimu sendiri; beberapa jebakannya tidak terduga:
@@ -721,7 +752,9 @@ atau regroup ke upstream lain (runtime).
       memakai argumen `chain` (bukan menebak dari payload), dan `methods:`
       memuat pola method upstream-nya (kalau tidak, canonical-nya tidak akan
       pernah diiklankan)
-- [ ] Tidak ada entri `transport: "http"` sebelum engine-nya diimplementasi
+- [ ] Entri `transport: "http"` menyertakan `buildHttpRequest`; filter yang
+      tidak bisa diwakili provider dikembalikan sebagai `{ unservable }`,
+      bukan `undefined`
 - [ ] `mapResponse` diverifikasi terhadap respons provider **nyata** (fixture di
       test berasal dari panggilan sungguhan), bukan dari ingatan/dokumen saja
 - [ ] Contoh config: satu instance = satu endpoint; jangan mencampur dua

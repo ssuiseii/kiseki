@@ -42,6 +42,9 @@ export const ERROR_INTERNAL = -32603
  * Canonical params → upstream params. `undefined` means "these canonical params
  * are invalid" (a client error): the item becomes a domain error and is NOT a
  * capability mismatch, so it is never regrouped.
+ *
+ * Only JSON-RPC translations use this. An HTTP translation builds its request
+ * with `buildHttpRequest` instead and leaves this unset.
  */
 export type MethodTranslation = {
   /** Canonical method served, e.g. "kiseki_getTokenTransfers". */
@@ -59,10 +62,15 @@ export type MethodTranslation = {
    *
    * Only the UPSTREAM side is free-form. The canonical side stays the array the
    * client sent, which is what `mapResponse` receives back.
+   *
+   * Required for `transport: "jsonrpc"` (the default); unused for `"http"`.
    */
-  mapRequest(params: readonly unknown[], chain: string): unknown | undefined
+  mapRequest?(params: readonly unknown[], chain: string): unknown | undefined
   /**
    * Upstream result → canonical result. Success responses only.
+   *
+   * For a JSON-RPC translation the argument is the upstream `result`; for an
+   * HTTP translation it is the parsed JSON body of the REST response.
    *
    * `chain` is the kiseki chain the request was routed for. It is a separate
    * argument because every canonical result schema requires a `chain` field,
@@ -72,13 +80,55 @@ export type MethodTranslation = {
   mapResponse(result: unknown, params: readonly unknown[], chain: string): unknown
   /**
    * Upstream transport. Default "jsonrpc" (rewrite method/params, send via
-   * the normal JSON-RPC body). "http" is reserved for providers whose
-   * enhanced APIs are REST (e.g. Alchemy NFT v3, Prices API) — contract only
-   * in this plan; implementation deferred, so a "http" translation is not
-   * advertised by `capability()` yet.
+   * the normal JSON-RPC body). "http" sends one GET per item to a REST
+   * endpoint, built by `buildHttpRequest`.
    */
   transport?: "jsonrpc" | "http"
+  /**
+   * For `transport: "http"` only: canonical params → the GET request.
+   *
+   * Returns the relative path (e.g. `/addresses/{address}/transactions`) and
+   * the query parameters, or `undefined` for invalid canonical params (final
+   * domain error, exactly like `mapRequest` returning `undefined`).
+   *
+   * Returns `{ unservable: detail }` when the params are valid canonically but
+   * this upstream cannot represent them (e.g. a block-range filter the REST API
+   * has no query for). That is NOT an error: the item regroups to another
+   * upstream, like a capability mismatch, but scoped to these params — the
+   * router records no runtime note for it, so an unfiltered request still
+   * reaches this upstream afterwards. `detail` names the offending FIELD,
+   * never a value.
+   *
+   * Required for `transport: "http"`; unused for `"jsonrpc"`.
+   */
+  buildHttpRequest?(params: readonly unknown[], chain: string): HttpRequestResult
 }
+
+/** What an HTTP translation's request builder sends: one GET to this path. */
+export type HttpRequestDescriptor = {
+  /** Relative path, e.g. `/addresses/0x…/transactions`. */
+  path: string
+  /** Query parameters; values are URL-encoded by the pool. */
+  query?: Record<string, string>
+  /**
+   * Relative path of the page a browser would show for this request
+   * (e.g. `/address/0x…`), used as the `Referer` when the upstream needs a
+   * full browser header set. Absent = no `Referer` is sent.
+   */
+  refererPath?: string
+}
+
+/**
+ * What an HTTP translation's request builder returns:
+ *
+ *  - a descriptor → send one GET;
+ *  - `{ unservable }` → valid params this upstream cannot represent: regroup;
+ *  - `undefined` → invalid canonical params: final domain error, no fetch.
+ */
+export type HttpRequestResult =
+  | HttpRequestDescriptor
+  | { unservable: string }
+  | undefined
 
 export type NamespaceHooks = {
   /** Empty/absent = package serves no canonical methods. */
@@ -215,6 +265,94 @@ const nftSchema = z.strictObject({
 })
 
 /**
+ * One internal transaction: a value transfer that happens inside a contract
+ * call and never appears as a top-level transaction — contract-to-contract
+ * calls, contract creation, refunds. The money trail of an exploit usually
+ * lives here, not in the top-level transaction list.
+ */
+const internalTransactionSchema = z.strictObject({
+  transactionHash: hashSchema,
+  blockNumber: quantitySchema,
+  transactionIndex: z.number().int().min(0),
+  /** Index of this internal call inside its transaction. */
+  index: z.number().int().min(0),
+  from: addressSchema,
+  /** `null` for a contract-creation internal transaction. */
+  to: addressSchema.nullable(),
+  /** Contract created by this internal transaction, if any. */
+  createdContract: addressSchema.nullable(),
+  /** Native-coin value moved, in wei. */
+  value: tokenAmountSchema,
+  gasLimit: quantitySchema,
+  /** "call" | "delegatecall" | "staticcall" | "create" | … (open: new types must not break the schema). */
+  type: z.string().min(1),
+  success: z.boolean(),
+  /** Upstream error message, or `null` on success. */
+  error: z.string().nullable(),
+  timestamp: instantSchema.optional(),
+})
+
+/** One parameter of a decoded contract call. */
+const decodedInputParameterSchema = z.strictObject({
+  name: z.string().min(1),
+  type: z.string().min(1),
+  /** Verbatim decoded value: a string, or nested arrays for tuple/array types. */
+  value: z.unknown(),
+})
+
+/** The decoded form of a transaction's input data, when the target is known. */
+const decodedInputSchema = z.strictObject({
+  methodCall: z.string().min(1),
+  methodId: z.string().min(1),
+  parameters: z.array(decodedInputParameterSchema),
+})
+
+/** Full detail of one transaction: status, revert reason, decoded input, transfers inside. */
+const transactionDetailSchema = z.strictObject({
+  hash: hashSchema,
+  blockNumber: quantitySchema,
+  from: addressSchema,
+  /** `null` for a contract-creation transaction. */
+  to: addressSchema.nullable(),
+  value: tokenAmountSchema,
+  nonce: quantitySchema.optional(),
+  timestamp: instantSchema.optional(),
+  /** "ok" | "error". */
+  status: z.string().min(1),
+  /** "success" | "error". */
+  result: z.string().min(1),
+  /** Revert reason, or `null` on success. */
+  revertReason: z.string().nullable(),
+  gasPrice: quantitySchema.optional(),
+  gasUsed: quantitySchema.optional(),
+  gasLimit: quantitySchema.optional(),
+  fee: tokenAmountSchema.optional(),
+  confirmations: z.number().int().min(0).optional(),
+  /** Decoded method name (e.g. "settle"), or `null` when the input is empty. */
+  method: z.string().nullable().optional(),
+  decodedInput: decodedInputSchema.nullable().optional(),
+  tokenTransfers: z.array(tokenTransferSchema),
+  /** `true` when the token-transfer list is truncated upstream. */
+  tokenTransfersOverflow: z.boolean().optional(),
+})
+
+/** Full detail of one block. */
+const blockSchema = z.strictObject({
+  height: quantitySchema,
+  hash: hashSchema,
+  parentHash: hashSchema,
+  timestamp: instantSchema,
+  miner: addressSchema,
+  gasUsed: quantitySchema,
+  gasLimit: quantitySchema,
+  transactionsCount: z.number().int().min(0),
+  internalTransactionsCount: z.number().int().min(0),
+  withdrawalsCount: z.number().int().min(0),
+  size: z.number().int().min(0),
+  baseFeePerGas: quantitySchema.optional(),
+})
+
+/**
  * The canonical method table. Adding a method here is what makes it part of the
  * public namespace; provider packages then supply a `MethodTranslation` for it.
  */
@@ -266,6 +404,22 @@ export const canonicalSchemas = {
     }),
   },
 
+  /**
+   * Native-coin balance only, no token list. Added for providers whose native
+   * balance is measured but whose token-balance endpoint is not (Blockscout):
+   * this method promises only what such a provider can serve, instead of
+   * answering `kiseki_getAccountBalance` with an empty — and wrong — token list.
+   */
+  kiseki_getNativeBalance: {
+    params: singleObjectParams(z.strictObject({ address: addressSchema })),
+    result: z.strictObject({
+      chain: chainSchema,
+      address: addressSchema,
+      /** Native coin balance. */
+      balance: tokenAmountSchema,
+    }),
+  },
+
   kiseki_getNFTsByOwner: {
     params: singleObjectParams(
       z.strictObject({
@@ -307,6 +461,90 @@ export const canonicalSchemas = {
       /** USD price as a decimal string (never a float). */
       priceUsd: z.string().regex(DECIMAL_AMOUNT, "expected a decimal string"),
       updatedAt: instantSchema,
+    }),
+  },
+
+  /**
+   * Internal transactions of one address, newest first. Blockscout-only:
+   * no other provider in the namespace serves them.
+   */
+  kiseki_getInternalTransactionsByAddress: {
+    params: singleObjectParams(
+      z.strictObject({
+        address: addressSchema,
+        pageSize: pageSizeSchema.optional(),
+        nextPage: nextPageSchema.optional(),
+      }),
+    ),
+    result: z.strictObject({
+      chain: chainSchema,
+      internalTransactions: z.array(internalTransactionSchema),
+      nextPage: nextPageSchema,
+    }),
+  },
+
+  /**
+   * Internal transactions inside one transaction hash. Blockscout-only.
+   */
+  kiseki_getInternalTransactionsByTransaction: {
+    params: singleObjectParams(
+      z.strictObject({
+        transactionHash: hashSchema,
+        pageSize: pageSizeSchema.optional(),
+        nextPage: nextPageSchema.optional(),
+      }),
+    ),
+    result: z.strictObject({
+      chain: chainSchema,
+      transactionHash: hashSchema,
+      internalTransactions: z.array(internalTransactionSchema),
+      nextPage: nextPageSchema,
+    }),
+  },
+
+  /**
+   * Full detail of one transaction. Blockscout-only as a canonical method
+   * (Ankr has the same data only in non-canonical form).
+   */
+  kiseki_getTransactionByHash: {
+    params: singleObjectParams(
+      z.strictObject({ transactionHash: hashSchema }),
+    ),
+    result: z.strictObject({
+      chain: chainSchema,
+      transaction: transactionDetailSchema,
+    }),
+  },
+
+  /**
+   * Full detail of one block, by its number. Blockscout-only as a canonical
+   * method (Ankr has the same data only in non-canonical form).
+   */
+  kiseki_getBlockByNumber: {
+    params: singleObjectParams(
+      z.strictObject({ blockNumber: quantitySchema }),
+    ),
+    result: z.strictObject({
+      chain: chainSchema,
+      block: blockSchema,
+    }),
+  },
+
+  /**
+   * Lightweight activity counts for one address: how many transactions,
+   * token transfers, gas used, and blocks validated. A screening call
+   * before fetching heavy history pages. Blockscout-only.
+   */
+  kiseki_getAddressCounters: {
+    params: singleObjectParams(z.strictObject({ address: addressSchema })),
+    result: z.strictObject({
+      chain: chainSchema,
+      address: addressSchema,
+      /** Counts as decimal strings, verbatim from the upstream. */
+      transactionsCount: uintSchema,
+      tokenTransfersCount: uintSchema,
+      gasUsageCount: uintSchema,
+      validationsCount: uintSchema,
     }),
   },
 } as const
@@ -374,6 +612,18 @@ export const canonicalMappingFailed = (method: string): JsonRpcError => ({
 })
 
 /**
+ * Canonical params are valid but no remaining upstream can serve them with
+ * these parameters (e.g. every candidate regrouped them away as unservable).
+ * That is a proxy-side dead end, not the client's fault — but it is final:
+ * retrying cannot make an unrepresentable parameter representable.
+ */
+export const unservableParams = (method: string, detail?: string): JsonRpcError => ({
+  code: ERROR_INTERNAL,
+  message: "params not servable by upstream",
+  data: detail === undefined ? { method } : { method, detail },
+})
+
+/**
  * A translation declared a transport this engine cannot send (`"http"`).
  *
  * `capability()` already refuses to advertise such a method, so the router never
@@ -399,9 +649,8 @@ export const canonicalTransportUnsupported = (method: string): JsonRpcError => (
  * per (provider × plan): a lower plan simply lists fewer translations, or the
  * operator narrows `methods:`.
  *
- * Only JSON-RPC translations count: a "http" transport is a declared but
- * unimplemented contract, so advertising it would promise something the engine
- * cannot send.
+ * Both transports count: a "http" translation is advertised like a "jsonrpc"
+ * one now that the engine can send GETs.
  */
 export const coveredCanonicalMethods = (
   methods: readonly string[],
@@ -409,7 +658,6 @@ export const coveredCanonicalMethods = (
 ): string[] => {
   const covered: string[] = []
   for (const translation of translations) {
-    if ((translation.transport ?? "jsonrpc") !== "jsonrpc") continue
     if (!methods.some((pattern) => matchesMethodPattern(pattern, translation.upstream))) continue
     if (methods.some((pattern) => matchesMethodPattern(pattern, translation.canonical))) continue
     if (covered.includes(translation.canonical)) continue

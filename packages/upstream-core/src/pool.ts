@@ -21,16 +21,25 @@ import type {
 } from "./adapter"
 import { ApiKeyState, type BucketSpec } from "./bucket"
 import { buildLayeredCostResolver, type CostResolver, type CostTable } from "./cost"
-import type { CapabilityErrorMatcher } from "./capsig"
-import { postJson, type PostJsonOptions } from "./http"
+import type { CapabilityCap, CapabilityErrorMatcher } from "./capsig"
+import { getText, postJson, type PostJsonOptions } from "./http"
 import {
   canonicalMappingFailed,
   canonicalTransportUnsupported,
   coveredCanonicalMethods,
   invalidCanonicalParams,
+  unservableParams,
+  type HttpRequestDescriptor,
+  type HttpRequestResult,
   type MethodTranslation,
 } from "./namespace"
-import { classifyBody, classifyResponse, verdictToEntry, type ItemVerdict } from "./result"
+import {
+  classifyBody,
+  classifyResponse,
+  classifyRest,
+  verdictToEntry,
+  type ItemVerdict,
+} from "./result"
 import type { AttemptCtx, Group, GroupItem } from "./types/group"
 import type { Entry, UnsupportedItem, UpstreamOutcome } from "./types/outcome"
 
@@ -53,7 +62,7 @@ export type PoolObserver = {
   onKeyAttempt?(upstream: string, label: string, outcome: string): void
   onKeyFailover?(upstream: string): void
   onLatency?(upstream: string, latencyMs: number): void
-  onCapabilityMismatch?(upstream: string, method: string, cap: "method" | "archive"): void
+  onCapabilityMismatch?(upstream: string, method: string, cap: CapabilityCap): void
 }
 
 export type ApikeyPoolOptions = {
@@ -103,8 +112,16 @@ export type OutboundItem = {
    * The JSON-RPC `params` as the provider wants them: whatever `mapRequest`
    * returned (object or array) for a translated item, the client's array
    * otherwise. JSON-RPC 2.0 allows both shapes.
+   *
+   * For an HTTP translation this stays the CLIENT's array: it is what
+   * `mapResponse` receives back, and the request itself lives in `http`.
    */
   params: unknown
+  /**
+   * Present for an HTTP translation: the GET request `buildHttpRequest`
+   * produced (relative path + query). Absent = send via the JSON-RPC batch.
+   */
+  http?: HttpRequestDescriptor
 }
 
 /** A group split into "what to send" and "what was answered locally". */
@@ -112,6 +129,12 @@ type PreparedGroup = {
   send: OutboundItem[]
   /** Canonical params that could not be mapped: domain errors, no fetch. */
   preAnswered: Entry[]
+  /**
+   * Canonical params that are valid but this upstream cannot represent:
+   * regroup items, no fetch, no quota. Kept apart from `preAnswered` because
+   * they are NOT final — the router hands them to another upstream.
+   */
+  unservable: UnsupportedItem[]
 }
 
 type KeyAttempt =
@@ -248,16 +271,22 @@ export class ApikeyPool {
 
   /**
    * Translate the canonical items of a group and split off the ones whose
-   * canonical params are invalid.
+   * canonical params are invalid, and the ones this upstream cannot represent.
    *
    * `mapRequest → undefined` means the CLIENT sent something the canonical
    * schema rejects. That is a domain error for that item — final, no regroup,
    * no fetch — and it must never be mistaken for a capability mismatch: the
    * upstream is fine, the request is not (namespace.ts).
+   *
+   * `buildHttpRequest → { unservable }` is the third case: the params are valid
+   * but this upstream cannot represent them. The item regroups to another
+   * upstream (cap `"params"`, no runtime note) instead of failing — and no
+   * fetch is sent, so no quota is charged for a request that could not work.
    */
   private prepare(group: Group): PreparedGroup {
     const send: OutboundItem[] = []
     const preAnswered: Entry[] = []
+    const unservable: UnsupportedItem[] = []
 
     for (const item of group.items) {
       const translation = this.translations.get(item.method)
@@ -266,19 +295,67 @@ export class ApikeyPool {
         continue
       }
 
-      // `capability()` never advertises a transport the engine cannot send, so
-      // this only triggers for a hand-built adapter. Answer locally and final:
-      // posting a JSON-RPC envelope to a REST endpoint would be worse.
-      if ((translation.transport ?? "jsonrpc") !== "jsonrpc") {
-        this.options.deps.logger.error("canonical transport not implemented", {
-          upstream: this.instance,
-          method: item.method,
-          transport: translation.transport,
-        })
+      if ((translation.transport ?? "jsonrpc") === "http") {
+        const builder = translation.buildHttpRequest
+        if (builder === undefined) {
+          // A "http" translation without a request builder cannot send anything.
+          // Answer locally and final: a GET to a guessed URL would be worse.
+          this.options.deps.logger.error("canonical transport not implemented", {
+            upstream: this.instance,
+            method: item.method,
+            transport: translation.transport,
+          })
+          preAnswered.push({
+            originalIndex: item.originalIndex,
+            ok: false,
+            error: canonicalTransportUnsupported(item.method),
+            final: true,
+          })
+          continue
+        }
+
+        let built: HttpRequestResult
+        try {
+          built = builder(item.params, group.chain)
+        } catch (error) {
+          // A throwing builder is a package bug. Treat it as invalid params
+          // rather than letting one item take down the whole batch.
+          built = undefined
+          this.logMappingFailure(item.method, "buildHttpRequest", error)
+        }
+
+        if (built === undefined) {
+          preAnswered.push({
+            originalIndex: item.originalIndex,
+            ok: false,
+            error: invalidCanonicalParams(item.method),
+            final: true,
+          })
+          continue
+        }
+
+        if ("unservable" in built) {
+          unservable.push({
+            originalIndex: item.originalIndex,
+            method: item.method,
+            cap: "params",
+            providerError: unservableParams(item.method, built.unservable),
+          })
+          continue
+        }
+
+        send.push({ item, method: translation.upstream, params: item.params, http: built })
+        continue
+      }
+
+      const mapper = translation.mapRequest
+      if (mapper === undefined) {
+        // A "jsonrpc" translation without a mapper is a package bug.
+        this.logMappingFailure(item.method, "mapRequest", new Error("missing mapRequest"))
         preAnswered.push({
           originalIndex: item.originalIndex,
           ok: false,
-          error: canonicalTransportUnsupported(item.method),
+          error: invalidCanonicalParams(item.method),
           final: true,
         })
         continue
@@ -286,7 +363,7 @@ export class ApikeyPool {
 
       let mapped: unknown
       try {
-        mapped = translation.mapRequest(item.params, group.chain)
+        mapped = mapper(item.params, group.chain)
       } catch (error) {
         // A throwing mapRequest is a package bug. Treat it as invalid params
         // rather than letting one item take down the whole batch.
@@ -307,7 +384,7 @@ export class ApikeyPool {
       send.push({ item, method: translation.upstream, params: mapped })
     }
 
-    return { send, preAnswered }
+    return { send, preAnswered, unservable }
   }
 
   /**
@@ -493,9 +570,14 @@ export class ApikeyPool {
   }
 
   /**
-   * One HTTP attempt with one key, mapped through the full provider-result matrix
-   * (design.md §11.2). Returns either a terminal outcome for the whole pool or a
-   * retry signal for the next key.
+   * One HTTP attempt with one key: every sendable item, through its own
+   * transport, mapped into the outcome taxonomy. Returns either a terminal
+   * outcome for the whole pool or a retry signal for the next key.
+   *
+   * HTTP and JSON-RPC items share one attempt (one quota deduction): the GETs
+   * run first, then the POST batch. A key-level failure on either side aborts
+   * the attempt, so the whole group retries on the next key — the same
+   * all-or-nothing semantics a failed POST batch already has.
    */
   private async tryKey(
     key: KeyRef,
@@ -505,12 +587,156 @@ export class ApikeyPool {
     charge: number,
   ): Promise<KeyAttempt> {
     const { deps, observer } = this.options
+    const { logger } = deps
+
+    const httpSend = prepared.send.filter((outbound) => outbound.http !== undefined)
+    const rpcSend = prepared.send.filter((outbound) => outbound.http === undefined)
+    const verdicts: ItemVerdict[] = []
+
+    for (const outbound of httpSend) {
+      const httpResult = await this.tryHttpItem(key, group, outbound)
+      if (httpResult.kind === "retry") return { stop: false, reason: httpResult.reason }
+      verdicts.push(httpResult.verdict)
+    }
+
+    if (rpcSend.length > 0) {
+      const rpcResult = await this.tryRpcItems(key, group, rpcSend)
+      if (rpcResult.kind === "retry") return { stop: false, reason: rpcResult.reason }
+      if (rpcResult.kind === "stop") return { stop: true, outcome: rpcResult.outcome }
+      verdicts.push(...rpcResult.verdicts)
+    }
+
+    key.state.markSuccess()
+    this.crossKeyFailures = 0
+
+    const outcome = this.poolOutcome(verdicts, prepared, group.chain)
+    observer?.onKeyAttempt?.(this.instance, key.label, outcome.kind)
+    logger.debug("upstream attempt", {
+      upstream: this.instance,
+      apikey: key.label,
+      attempt: ctx.attempt,
+      items: group.items.length,
+      charged: charge,
+      outcome: outcome.kind,
+    })
+    return { stop: true, outcome }
+  }
+
+  /**
+   * One GET for one HTTP item, classified on its own (result.ts `classifyRest`).
+   *
+   * A per-item verdict (result, domain error, capability mismatch) joins the
+   * attempt's verdicts; a key-level signal (rate limit, sickness, bad config)
+   * aborts the whole attempt so the group retries on the next key.
+   */
+  private async tryHttpItem(
+    key: KeyRef,
+    group: Group,
+    outbound: OutboundItem,
+  ): Promise<
+    | { kind: "verdict"; verdict: ItemVerdict }
+    | { kind: "retry"; reason: RetryReason }
+  > {
+    const { deps, observer } = this.options
+    const { logger, now } = deps
+    const http = outbound.http!
+
+    const url = buildHttpUrl(this.options.url(key.state.token), http)
+    const response = await getText({
+      url,
+      timeoutMs: this.options.timeoutMs ?? group.timeoutMs,
+      now,
+      ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+      headers: {
+        ...(this.options.headers === undefined
+          ? {}
+          : this.options.headers(key.state.token)),
+        ...(http.refererPath === undefined
+          ? {}
+          : { referer: refererFor(url, http.refererPath) }),
+      },
+    })
+    observer?.onLatency?.(this.instance, response.latencyMs)
+
+    const verdict = classifyRest(response, outbound.item, now(), {
+      ...(this.options.matchCapability === undefined
+        ? {}
+        : { matchCapability: this.options.matchCapability }),
+      onCapabilityMismatch: (item, cap) => {
+        observer?.onCapabilityMismatch?.(this.instance, item.method, cap)
+        logger.warn("capability mismatch", {
+          upstream: this.instance,
+          method: item.method,
+          cap,
+        })
+      },
+    })
+
+    switch (verdict.kind) {
+      case "result":
+      case "domain_error":
+      case "capability_mismatch":
+        return { kind: "verdict", verdict }
+      case "rate_limited": {
+        key.state.markRateLimited(now(), verdict.retryAfterMs)
+        observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
+        logger.warn("apikey rate limited", {
+          upstream: this.instance,
+          apikey: key.label,
+          ...(verdict.retryAfterMs === undefined
+            ? {}
+            : { retryAfterMs: verdict.retryAfterMs }),
+        })
+        return { kind: "retry", reason: "rate_limited" }
+      }
+      case "misconfigured": {
+        key.state.markFailure(now(), "misconfigured", verdict.status)
+        observer?.onKeyAttempt?.(this.instance, key.label, "misconfigured")
+        logger.warn("upstream rejected the call as misconfigured", {
+          upstream: this.instance,
+          apikey: key.label,
+          status: verdict.status,
+        })
+        return { kind: "retry", reason: "misconfigured" }
+      }
+      case "server_error": {
+        // A GET serves a read-only canonical method, so a transport failure is
+        // always a safe retry — there is no sendRaw ambiguity to preserve here.
+        key.state.markFailure(now())
+        observer?.onKeyAttempt?.(this.instance, key.label, "server_error")
+        logger.warn("upstream failure", {
+          upstream: this.instance,
+          apikey: key.label,
+          reason: verdict.reason,
+        })
+        return { kind: "retry", reason: "server_error" }
+      }
+    }
+  }
+
+  /**
+   * The JSON-RPC items of one attempt as one POST batch, mapped through the
+   * full provider-result matrix (design.md §11.2). Returns the per-item
+   * verdicts, a retry signal for the next key, or a terminal `ambiguous`
+   * outcome for sendRaw. The key-success mark and the final outcome stay with
+   * the caller (`tryKey`), which merges these verdicts with the HTTP ones.
+   */
+  private async tryRpcItems(
+    key: KeyRef,
+    group: Group,
+    rpcSend: readonly OutboundItem[],
+  ): Promise<
+    | { kind: "verdicts"; verdicts: ItemVerdict[] }
+    | { kind: "retry"; reason: RetryReason }
+    | { kind: "stop"; outcome: UpstreamOutcome }
+  > {
+    const { deps, observer } = this.options
     const { logger, now } = deps
     const nonIdempotent = group.idempotency === "NON_IDEMPOTENT"
 
     const postOptions: PostJsonOptions = {
       url: this.options.url(key.state.token),
-      body: buildRequests(prepared.send),
+      body: buildRequests(rpcSend),
       timeoutMs: this.options.timeoutMs ?? group.timeoutMs,
       now,
       ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
@@ -533,7 +759,7 @@ export class ApikeyPool {
           apikey: key.label,
           reason: response.reason,
         })
-        return { stop: true, outcome: { kind: "ambiguous" } }
+        return { kind: "stop", outcome: { kind: "ambiguous" } }
       }
       key.state.markFailure(now())
       observer?.onKeyAttempt?.(this.instance, key.label, `transport:${response.reason}`)
@@ -543,7 +769,7 @@ export class ApikeyPool {
         reason: response.reason,
         reachedNode: response.reachedNode,
       })
-      return { stop: false, reason: "server_error" }
+      return { kind: "retry", reason: "server_error" }
     }
 
     const responseClass = classifyResponse(response, now())
@@ -559,7 +785,7 @@ export class ApikeyPool {
             ? {}
             : { retryAfterMs: responseClass.retryAfterMs }),
         })
-        return { stop: false, reason: "rate_limited" }
+        return { kind: "retry", reason: "rate_limited" }
       }
 
       case "unauthorized": {
@@ -573,7 +799,7 @@ export class ApikeyPool {
           status: responseClass.status,
           reason: responseClass.reason,
         })
-        return { stop: false, reason: "misconfigured" }
+        return { kind: "retry", reason: "misconfigured" }
       }
 
       case "misconfigured": {
@@ -593,7 +819,7 @@ export class ApikeyPool {
             status: responseClass.status,
             reason: "misconfigured",
           })
-          return { stop: true, outcome: { kind: "ambiguous" } }
+          return { kind: "stop", outcome: { kind: "ambiguous" } }
         }
         observer?.onKeyAttempt?.(this.instance, key.label, "misconfigured")
         logger.warn("upstream rejected the call as misconfigured", {
@@ -601,7 +827,7 @@ export class ApikeyPool {
           apikey: key.label,
           status: responseClass.status,
         })
-        return { stop: false, reason: "misconfigured" }
+        return { kind: "retry", reason: "misconfigured" }
       }
 
       case "server_error": {
@@ -615,7 +841,7 @@ export class ApikeyPool {
             apikey: key.label,
             reason: responseClass.reason,
           })
-          return { stop: true, outcome: { kind: "ambiguous" } }
+          return { kind: "stop", outcome: { kind: "ambiguous" } }
         }
         observer?.onKeyAttempt?.(this.instance, key.label, "server_error")
         logger.warn("upstream failure", {
@@ -623,7 +849,7 @@ export class ApikeyPool {
           apikey: key.label,
           reason: responseClass.reason,
         })
-        return { stop: false, reason: "server_error" }
+        return { kind: "retry", reason: "server_error" }
       }
 
       case "client_error":
@@ -637,7 +863,7 @@ export class ApikeyPool {
     // capsig table still sees the provider error verbatim.
     const classified = classifyBody(
       response.text,
-      prepared.send.map((outbound) => outbound.item),
+      rpcSend.map((outbound) => outbound.item),
       {
         ...(this.options.matchCapability === undefined
           ? {}
@@ -664,26 +890,13 @@ export class ApikeyPool {
           apikey: key.label,
           reason: "unparseable response",
         })
-        return { stop: true, outcome: { kind: "ambiguous" } }
+        return { kind: "stop", outcome: { kind: "ambiguous" } }
       }
       observer?.onKeyAttempt?.(this.instance, key.label, "bad_body")
-      return { stop: false, reason: "server_error" }
+      return { kind: "retry", reason: "server_error" }
     }
 
-    key.state.markSuccess()
-    this.crossKeyFailures = 0
-
-    const outcome = this.poolOutcome(classified.verdicts, prepared, group.chain)
-    observer?.onKeyAttempt?.(this.instance, key.label, outcome.kind)
-    logger.debug("upstream attempt", {
-      upstream: this.instance,
-      apikey: key.label,
-      attempt: ctx.attempt,
-      items: group.items.length,
-      charged: charge,
-      outcome: outcome.kind,
-    })
-    return { stop: true, outcome }
+    return { kind: "verdicts", verdicts: classified.verdicts }
   }
 
   /**
@@ -697,13 +910,17 @@ export class ApikeyPool {
    * they are merged back here so the router sees one complete entry set for the
    * items it handed over (implementation.md §2). They are real node-style
    * answers — final domain errors — so they are never regrouped.
+   *
+   * Items whose params this upstream cannot represent were also decided before
+   * the fetch; they join `unsupported` the same way a runtime mismatch does,
+   * except their cap is `"params"` (no runtime note, capsig.ts).
    */
   private poolOutcome(
     verdicts: readonly ItemVerdict[],
     prepared: PreparedGroup,
     chain: string,
   ): UpstreamOutcome {
-    const unsupported: UnsupportedItem[] = []
+    const unsupported: UnsupportedItem[] = [...prepared.unservable]
     const answered: Entry[] = [...prepared.preAnswered]
 
     for (const verdict of verdicts) {
@@ -748,6 +965,32 @@ export class ApikeyPool {
       upstream: this.instance,
       cooldownMs: backoffMs,
     })
+  }
+}
+
+/**
+ * Base URL + relative path + query, with values URL-encoded. The base comes
+ * from the instance's `url_template` (the `{apikey}` placeholder, if any, was
+ * already substituted); the path and query come from the translation.
+ */
+const buildHttpUrl = (base: string, http: HttpRequestDescriptor): string => {
+  const trimmedBase = base.endsWith("/") ? base.slice(0, -1) : base
+  const path = http.path.startsWith("/") ? http.path : `/${http.path}`
+  const query =
+    http.query === undefined ? "" : `?${new URLSearchParams(http.query).toString()}`
+  return `${trimmedBase}${path}${query}`
+}
+
+/**
+ * Absolute `Referer` for a browser-header upstream, built from the request's
+ * own origin plus the page path the translation named (e.g. `/address/0x…`).
+ */
+const refererFor = (url: string, refererPath: string): string => {
+  const path = refererPath.startsWith("/") ? refererPath : `/${refererPath}`
+  try {
+    return `${new URL(url).origin}${path}`
+  } catch {
+    return path
   }
 }
 
