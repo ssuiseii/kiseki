@@ -36,6 +36,8 @@ export type {
   CanonicalMethod,
   CanonicalParamsOf,
   CanonicalResultOf,
+  HttpRequestDescriptor,
+  HttpRequestResult,
   MethodTranslation,
   NamespaceHooks,
   TokenAmount,
@@ -54,6 +56,7 @@ export {
   parseCanonicalResult,
   tokenAmountFromRaw,
   tokenAmountSchema,
+  unservableParams,
 } from "./namespace"
 
 export { AdapterRegistry } from "./registry"
@@ -72,18 +75,28 @@ export {
 export type { CostResolver, CostTable } from "./cost"
 export { buildCostResolver, buildLayeredCostResolver, lookupCost } from "./cost"
 
-export type { PostJsonFailure, PostJsonOk, PostJsonOptions, PostJsonResult } from "./http"
-export { postJson } from "./http"
+export type {
+  GetOptions,
+  HttpResult,
+  PostJsonFailure,
+  PostJsonOk,
+  PostJsonOptions,
+  PostJsonResult,
+} from "./http"
+export { getText, postJson } from "./http"
 
 export type {
   ClassifiedBody,
   ClassifyBodyOptions,
+  ClassifyRestOptions,
   ItemVerdict,
   ResponseClass,
+  RestVerdict,
 } from "./result"
 export {
   classifyBody,
   classifyResponse,
+  classifyRest,
   parseRetryAfter,
   verdictToEntry,
 } from "./result"

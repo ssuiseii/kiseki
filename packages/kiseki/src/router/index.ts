@@ -22,6 +22,7 @@
  */
 
 import {
+  type CapabilityCap,
   type Entry,
   type Group,
   type GroupItem,
@@ -52,12 +53,16 @@ export type RouterObserver = {
    * An upstream proved it cannot serve an item (design.md §8.3). The listener is
    * expected to record a runtime note — that note is what makes the NEXT request
    * skip the upstream instead of re-learning the mismatch.
+   *
+   * `cap: "params"` is the exception: the item regrouped because of its
+   * parameters, not because the instance lacks the method, so no note is
+   * recorded for it (the next request with servable params still tries it).
    */
   onRegroup?(event: {
     chain: string
     upstream: string
     method: string
-    cap: "method" | "archive"
+    cap: CapabilityCap
   }): void
   /**
    * A group ended on capacity/health, not on a provider answer (§12.1).

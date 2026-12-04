@@ -100,6 +100,7 @@ const ctx = (now: () => number) => ({ attempt: 0, logger: silentLogger, now })
 
 const ADDRESS = "0x00000000000000000000000000000000000000aa"
 const TOKEN = "0x00000000000000000000000000000000000000bb"
+const TX_HASH = "0xbc140f3c34bd4116c2d1de88e5e1dc10c84a773db6df449e5d1d512088d45371"
 const HASH = `0x${"11".repeat(32)}`
 
 /**
@@ -269,12 +270,12 @@ describe("namespace: capability enrichment (plan A §4.1)", () => {
     expect(occurrences).toHaveLength(1)
   })
 
-  test("a declared but unimplemented `http` transport is not advertised", () => {
+  test("an `http` transport is advertised now that the engine sends GETs", () => {
     const { adapter } = adapterHarness({
       responses: [],
       translations: [makeTranslation({ transport: "http" })],
     })
-    expect(adapter.capability().methods).not.toContain("kiseki_getTokenTransfers")
+    expect(adapter.capability().methods).toContain("kiseki_getTokenTransfers")
   })
 
   test("coveredCanonicalMethods dedupes and preserves table order", () => {
@@ -1025,6 +1026,11 @@ describe("namespace: canonical schemas are the single source of truth", () => {
         balance: tokenAmountFromRaw("0x0"),
         tokens: [],
       },
+      kiseki_getNativeBalance: {
+        chain: "ethereum",
+        address: ADDRESS,
+        balance: tokenAmountFromRaw("0x0"),
+      },
       kiseki_getNFTsByOwner: { chain: "ethereum", nfts: [], nextPage: null },
       kiseki_getNFTMetadata: { chain: "ethereum", contract: TOKEN, tokenId: "1" },
       kiseki_getTokenPrice: {
@@ -1032,6 +1038,55 @@ describe("namespace: canonical schemas are the single source of truth", () => {
         contract: TOKEN,
         priceUsd: "0.5",
         updatedAt: "2026-11-21T10:00:00+07:00",
+      },
+      kiseki_getInternalTransactionsByAddress: {
+        chain: "ethereum",
+        internalTransactions: [],
+        nextPage: null,
+      },
+      kiseki_getInternalTransactionsByTransaction: {
+        chain: "ethereum",
+        transactionHash: TX_HASH,
+        internalTransactions: [],
+        nextPage: null,
+      },
+      kiseki_getTransactionByHash: {
+        chain: "ethereum",
+        transaction: {
+          hash: TX_HASH,
+          blockNumber: "0x1953be9",
+          from: ADDRESS,
+          to: null,
+          value: tokenAmountFromRaw("0x0"),
+          status: "ok",
+          result: "success",
+          revertReason: null,
+          tokenTransfers: [],
+        },
+      },
+      kiseki_getBlockByNumber: {
+        chain: "ethereum",
+        block: {
+          height: "0x1953be9",
+          hash: "0xdb5263f9c96cad4eddb227f429082fcf138c90a760dab1c7399a262f130ee8a6",
+          parentHash: "0x221cc67a1ba6a72098836aa7fcb6e370cb5713a5debe0363bde9ba9399e1c0cf",
+          timestamp: "2026-12-04T14:34:23.000000Z",
+          miner: ADDRESS,
+          gasUsed: "0x18c6f7d",
+          gasLimit: "0x392a1e7",
+          transactionsCount: 287,
+          internalTransactionsCount: 2009,
+          withdrawalsCount: 16,
+          size: 174959,
+        },
+      },
+      kiseki_getAddressCounters: {
+        chain: "ethereum",
+        address: ADDRESS,
+        transactionsCount: "78449",
+        tokenTransfersCount: "404320",
+        gasUsageCount: "1211194177",
+        validationsCount: "0",
       },
     }
     for (const method of CANONICAL_METHODS) {

@@ -256,3 +256,156 @@ export const verdictToEntry = (verdict: ItemVerdict): Entry | undefined => {
       }
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* REST classification                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One REST response → either a per-item verdict or a key-level retry signal.
+ *
+ * Unlike `classifyBody`, the body here is NOT a JSON-RPC envelope: a 2xx body
+ * is the provider's answer itself, and error bodies carry the provider's own
+ * shapes (`{ errors: [...] }`, `{ error: "…" }`). The mapping rules:
+ *
+ *  - 2xx with a JSON body → `result` (the parsed body; the pool maps it).
+ *  - 422 / validation `errors` array → final domain error, never a mismatch.
+ *  - 402 → the provider's capability matcher decides: a proven gate (e.g. a
+ *    paid-plan chain) is a mismatch; any other 402 is a payment/quota gate,
+ *    so the item moves on as `rate_limited` instead of ending as a client error.
+ *  - 403 → `server_error`: a bot-protection page proves nothing about the key
+ *    or the URL, so it is sickness, not a configuration problem.
+ *  - 5xx / transport failure / empty or unparseable 2xx body → `server_error`.
+ *  - other 4xx with a structured error body → domain error (matcher first,
+ *    like the JSON-RPC path); without one → `misconfigured`.
+ */
+export type RestVerdict =
+  | { kind: "result"; originalIndex: number; result: unknown }
+  | { kind: "domain_error"; originalIndex: number; error: JsonRpcError }
+  | { kind: "capability_mismatch"; item: UnsupportedItem }
+  | { kind: "rate_limited"; retryAfterMs?: number }
+  | { kind: "server_error"; reason: string }
+  | { kind: "misconfigured"; status: number }
+
+export type ClassifyRestOptions = {
+  /** Provider-specific signature hook (design.md §8.3). */
+  matchCapability?: CapabilityErrorMatcher
+  /** Called for each proven mismatch, so the pool can raise a runtime note. */
+  onCapabilityMismatch?: (item: UnsupportedItem, cap: CapabilityCap) => void
+}
+
+const ERROR_INVALID_PARAMS_CODE = -32602
+const ERROR_INTERNAL_CODE = -32603
+
+/** A REST error body shaped `{ errors: [{ title, detail, source }] }`. */
+const asErrorsArray = (value: unknown): { title?: string; detail?: string }[] | null => {
+  if (typeof value !== "object" || value === null) return null
+  const candidate = value as { errors?: unknown }
+  if (!Array.isArray(candidate.errors) || candidate.errors.length === 0) return null
+  const first = candidate.errors[0] as { title?: unknown; detail?: unknown }
+  if (typeof first !== "object" || first === null) return null
+  return candidate.errors.filter(
+    (entry): entry is { title?: string; detail?: string } =>
+      typeof entry === "object" && entry !== null,
+  )
+}
+
+/** A REST error body shaped `{ error: "…", source?: "…" }`. */
+const asErrorString = (value: unknown): string | null => {
+  if (typeof value !== "object" || value === null) return null
+  const candidate = value as { error?: unknown }
+  return typeof candidate.error === "string" ? candidate.error : null
+}
+
+const parseJsonBody = (text: string): unknown | undefined => {
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+export const classifyRest = (
+  response: PostJsonResult,
+  item: GroupItem,
+  nowMs: number,
+  options: ClassifyRestOptions = {},
+): RestVerdict => {
+  if (response.kind === "transport_error") {
+    return { kind: "server_error", reason: `transport:${response.reason}` }
+  }
+  const { status, headers, text } = response
+
+  if (status === 429) {
+    return { kind: "rate_limited", retryAfterMs: parseRetryAfter(headers, nowMs) }
+  }
+  // A bot-protection page (or any 403 here) proves nothing about the key or the
+  // URL: the upstream is unhealthy, not misconfigured.
+  if (status === 403) {
+    return { kind: "server_error", reason: "http 403" }
+  }
+  if (status >= 500) {
+    return { kind: "server_error", reason: `http ${status}` }
+  }
+
+  if (status >= 200 && status < 300) {
+    if (text.trim() === "") {
+      return { kind: "server_error", reason: "empty body" }
+    }
+    const parsed = parseJsonBody(text)
+    if (parsed === undefined) {
+      return { kind: "server_error", reason: "unparseable body" }
+    }
+    return { kind: "result", originalIndex: item.originalIndex, result: parsed }
+  }
+
+  if (status < 400 || status >= 500) {
+    return { kind: "server_error", reason: `http ${status}` }
+  }
+
+  // 4xx (other than 429/403): a structured error body is the provider answering;
+  // without one the call was rejected before any provider answered it.
+  const parsed = parseJsonBody(text)
+  const errors = parsed === undefined ? null : asErrorsArray(parsed)
+  if (errors !== null) {
+    // Validation errors are final domain errors by rule, never mismatches: the
+    // canonical params were already schema-validated, so a 422 after mapping is
+    // a mapping bug or an upstream validation, not proof the method is missing.
+    const first = errors[0]!
+    const message =
+      first.title !== undefined && first.detail !== undefined
+        ? `${first.title}: ${first.detail}`
+        : (first.title ?? first.detail ?? "invalid params")
+    return {
+      kind: "domain_error",
+      originalIndex: item.originalIndex,
+      error: { code: ERROR_INVALID_PARAMS_CODE, message, data: parsed },
+    }
+  }
+
+  const message = parsed === undefined ? null : asErrorString(parsed)
+  if (message !== null) {
+    const error: JsonRpcError = { code: ERROR_INTERNAL_CODE, message, data: parsed }
+    const matcher = composeMatchers(options.matchCapability)
+    const cap = matcher(error, item.historical)
+    if (cap !== null) {
+      const unsupported: UnsupportedItem = {
+        originalIndex: item.originalIndex,
+        method: item.method,
+        cap,
+        providerError: error,
+      }
+      options.onCapabilityMismatch?.(unsupported, cap)
+      return { kind: "capability_mismatch", item: unsupported }
+    }
+    if (status === 402) {
+      // A 402 the matcher does not recognise is a payment/quota gate (no key,
+      // or credits exhausted), not a client error: move on to the next
+      // candidate instead of ending the item here.
+      return { kind: "rate_limited" }
+    }
+    return { kind: "domain_error", originalIndex: item.originalIndex, error }
+  }
+
+  return { kind: "misconfigured", status }
+}

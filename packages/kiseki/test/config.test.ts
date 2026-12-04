@@ -259,9 +259,23 @@ describe("rule 5 — blocked methods", () => {
 })
 
 describe("rule 7 — url template", () => {
-  test("url_template must contain {apikey}", () => {
+  test("a single-key instance may omit {apikey}: the key can travel in a header", () => {
+    // Blockscout sends the key as an `Authorization: Bearer` header, and its
+    // public instances have no key at all — with one key the placeholder
+    // carries no meaning, since every key resolves to the same URL anyway.
     const cfg = base()
     upstream(cfg).url_template = "https://eth-mainnet.g.alchemy.com/v2"
+    expect(() => load(cfg)).not.toThrow()
+  })
+
+  test("with two or more keys the placeholder stays mandatory", () => {
+    const cfg = base()
+    upstream(cfg).url_template = "https://eth-mainnet.g.alchemy.com/v2"
+    upstream(cfg).apikeys.push({
+      token: "${KEY_B}",
+      label: "b",
+      buckets: [{ capacity: 10, refill_per_second: 1 }],
+    })
     expectIssues(cfg, /\{apikey\}/)
   })
 })
@@ -363,8 +377,15 @@ describe("rule 6 & 8 — warnings and shared identities", () => {
 describe("error reporting", () => {
   test("all cross-field problems are reported at once, not just the first", () => {
     // These three are all cross-field rules, so they reach stage 4 together.
+    // The url_template problem needs a second key: a single-key instance may
+    // omit the placeholder (rule 7).
     const cfg = base()
     upstream(cfg).url_template = "https://no-placeholder"
+    upstream(cfg).apikeys.push({
+      token: "${KEY_B}",
+      label: "b",
+      buckets: [{ capacity: 10, refill_per_second: 1 }],
+    })
     upstream(cfg).methods = ["eth_sendTransaction"]
     cfg.server.auth.keys = []
     const error = (() => {
@@ -406,6 +427,13 @@ describe("error reporting", () => {
     const secret = "sk_live_super_secret_token"
     const cfg = base()
     upstream(cfg).apikeys[0]!.token = secret
+    // A second key, so the missing {apikey} placeholder is still an error
+    // (rule 7 exempts single-key instances).
+    upstream(cfg).apikeys.push({
+      token: "${KEY_B}",
+      label: "b",
+      buckets: [{ capacity: 10, refill_per_second: 1 }],
+    })
     upstream(cfg).url_template = "https://x"
     const error = (() => {
       try {

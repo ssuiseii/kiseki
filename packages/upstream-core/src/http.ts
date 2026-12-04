@@ -30,9 +30,23 @@ export type PostJsonFailure = {
 
 export type PostJsonResult = PostJsonOk | PostJsonFailure
 
+/** The same wire shape for a GET: status/headers/text, or a transport failure. */
+export type HttpResult = PostJsonResult
+
 export type PostJsonOptions = {
   url: string
   body: unknown
+  timeoutMs: number
+  fetchImpl?: typeof fetch
+  now(): number
+  /** Extra headers (provider quirks: API keys in headers, etc.). */
+  headers?: Record<string, string>
+  /** Caller-provided signal (server shutdown); composed with the timeout. */
+  signal?: AbortSignal
+}
+
+export type GetOptions = {
+  url: string
   timeoutMs: number
   fetchImpl?: typeof fetch
   now(): number
@@ -94,6 +108,55 @@ export async function postJson(options: PostJsonOptions): Promise<PostJsonResult
         ...options.headers,
       },
       body: JSON.stringify(body),
+      signal,
+    })
+    const text = await response.text()
+    return {
+      kind: "response",
+      status: response.status,
+      headers: response.headers,
+      text,
+      latencyMs: now() - startedAt,
+    }
+  } catch (error) {
+    const code = errorCode(error)
+    const timedOut = isTimeout(error)
+    const neverReached = code !== undefined && PRE_BROADCAST_CODES.has(code)
+    return {
+      kind: "transport_error",
+      reason: timedOut ? "timeout" : options.signal?.aborted === true ? "aborted" : "network",
+      reachedNode: !neverReached,
+      message: error instanceof Error ? error.message : String(error),
+      latencyMs: now() - startedAt,
+    }
+  }
+}
+
+/**
+ * GET one URL and read the whole body as text, with the same per-attempt timeout,
+ * cancellation and failure taxonomy as `postJson` (design.md §14).
+ *
+ * The body is read inside the same try block: a response that is cut off
+ * mid-body (truncated read) is a transport failure, never a partial answer.
+ */
+export async function getText(options: GetOptions): Promise<HttpResult> {
+  const { url, timeoutMs, now } = options
+  const doFetch = options.fetchImpl ?? fetch
+  const startedAt = now()
+
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  const signal =
+    options.signal === undefined
+      ? timeoutSignal
+      : AbortSignal.any([timeoutSignal, options.signal])
+
+  try {
+    const response = await doFetch(url, {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        ...options.headers,
+      },
       signal,
     })
     const text = await response.text()

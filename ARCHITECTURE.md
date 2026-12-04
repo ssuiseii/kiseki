@@ -749,7 +749,7 @@ aslinya baru menjadi jawaban klien ketika tidak ada upstream tersisa (§4.6).
 | `-32600` | request bukan JSON-RPC 2.0 yang valid, parameter bernama, batch kosong, atau rute tidak dikenal | proxy |
 | `-32601` | metode tidak didukung atau diblokir kebijakan | proxy (pre-flight) |
 | `-32602` | chain tidak dikenal, atau parameter kanonik tidak valid | proxy |
-| `-32603` | kegagalan pemetaan namespace kanonik, atau transport translasi yang belum diimplementasi | proxy |
+| `-32603` | kegagalan pemetaan namespace kanonik, atau params kanonik yang tidak bisa dilayani upstream mana pun | proxy |
 | lainnya | error provider | diteruskan apa adanya |
 
 `-32008` membawa pesan `"upstream is misconfigured"` dan, bila gateway
@@ -1025,10 +1025,6 @@ belum seperti yang tersirat dari nama atau konfigurasinya.
 - **`KISEKI_DEBUG_BODIES` belum tersambung.** Flag dan helper `debugBodiesEnabled`
   sudah ada beserta aturan scrubbing-nya, tetapi belum ada pemanggil. Body request
   saat ini tidak pernah masuk ke log.
-- **`transport: "http"` pada translasi kanonik belum diimplementasi.** Entri dengan
-  transport itu tidak diiklankan di `capability()`, dan bila tetap terpanggil
-  dijawab sebagai error final tanpa mengirim request. Hanya `"jsonrpc"` yang
-  berjalan.
 
 ---
 

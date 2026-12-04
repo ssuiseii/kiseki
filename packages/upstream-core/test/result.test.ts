@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   classifyBody,
   classifyResponse,
+  classifyRest,
   parseRetryAfter,
   verdictToEntry,
 } from "../src/result"
@@ -379,6 +380,130 @@ describe("verdictToEntry", () => {
       ok: false,
       error: { code: -32601, message: "nope" },
       final: false,
+    })
+  })
+})
+
+describe("classifyRest — one REST response (Blockscout shapes, research note)", () => {
+  const restItem = item(0, "kiseki_getNativeBalance", 0)
+
+  test("2xx with a JSON body is a result carrying the parsed body", () => {
+    expect(
+      classifyRest(response(200, '{"coin_balance":"5806026381237777884"}'), restItem, 0),
+    ).toEqual({
+      kind: "result",
+      originalIndex: 0,
+      result: { coin_balance: "5806026381237777884" },
+    })
+  })
+
+  test("an empty or unparseable 2xx body is a server error, never a partial result", () => {
+    expect(classifyRest(response(200, ""), restItem, 0)).toEqual({
+      kind: "server_error",
+      reason: "empty body",
+    })
+    expect(classifyRest(response(200, '{"coin_balance":'), restItem, 0)).toEqual({
+      kind: "server_error",
+      reason: "unparseable body",
+    })
+  })
+
+  test("a transport failure is a server error", () => {
+    expect(
+      classifyRest(
+        { kind: "transport_error", reason: "timeout", reachedNode: true, message: "timed out", latencyMs: 1 },
+        restItem,
+        0,
+      ),
+    ).toEqual({ kind: "server_error", reason: "transport:timeout" })
+  })
+
+  test("a 422 errors-array is a final domain error with the provider message verbatim", () => {
+    const body =
+      '{"errors":[{"title":"Invalid value","source":{"pointer":"/page_size"},"detail":"Unexpected field: page_size"}]}'
+    expect(classifyRest(response(422, body), restItem, 0)).toEqual({
+      kind: "domain_error",
+      originalIndex: 0,
+      error: {
+        code: -32602,
+        message: "Invalid value: Unexpected field: page_size",
+        data: JSON.parse(body),
+      },
+    })
+  })
+
+  test("a 402 the matcher recognises is a capability mismatch", () => {
+    const body =
+      '{"error":"Featured chain 8453 requires one of the following plans: Builder, Business, Pro","source":"internal"}'
+    expect(
+      classifyRest(response(402, body), restItem, 0, {
+        matchCapability: (error) =>
+          /featured chain \d+ requires one of the following plans/.test(
+            error.message.toLowerCase(),
+          )
+            ? "method"
+            : null,
+      }),
+    ).toEqual({
+      kind: "capability_mismatch",
+      item: {
+        originalIndex: 0,
+        method: "kiseki_getNativeBalance",
+        cap: "method",
+        providerError: {
+          code: -32603,
+          message:
+            "Featured chain 8453 requires one of the following plans: Builder, Business, Pro",
+          data: JSON.parse(body),
+        },
+      },
+    })
+  })
+
+  test("a 402 the matcher does not recognise is a rate limit, not a client error", () => {
+    expect(
+      classifyRest(
+        response(402, '{"error":"Proceed with API key or make a X402 payment to continue"}'),
+        restItem,
+        0,
+      ),
+    ).toEqual({ kind: "rate_limited" })
+  })
+
+  test("a 404 with a structured error body is a final domain error", () => {
+    expect(
+      classifyRest(response(404, '{"error":"Network not supported","source":"internal"}'), restItem, 0),
+    ).toEqual({
+      kind: "domain_error",
+      originalIndex: 0,
+      error: {
+        code: -32603,
+        message: "Network not supported",
+        data: { error: "Network not supported", source: "internal" },
+      },
+    })
+  })
+
+  test("a 403 is a server error (bot-protection), never misconfigured", () => {
+    expect(
+      classifyRest(response(403, "<!DOCTYPE html><html><head><title>Just a moment...</title>"), restItem, 0),
+    ).toEqual({ kind: "server_error", reason: "http 403" })
+  })
+
+  test("a 5xx is a server error; a 429 is a rate limit with Retry-After", () => {
+    expect(classifyRest(response(500, "Internal server error"), restItem, 0)).toEqual({
+      kind: "server_error",
+      reason: "http 500",
+    })
+    expect(
+      classifyRest(response(429, '{"error":"too many requests"}', { "retry-after": "5" }), restItem, 0),
+    ).toEqual({ kind: "rate_limited", retryAfterMs: 5000 })
+  })
+
+  test("a 4xx without a structured error body is misconfigured", () => {
+    expect(classifyRest(response(400, "<html>bad gateway</html>"), restItem, 0)).toEqual({
+      kind: "misconfigured",
+      status: 400,
     })
   })
 })

@@ -5,6 +5,7 @@
  * The router reacts to `kind`, never to raw provider errors.
  */
 
+import type { CapabilityCap } from "../capsig"
 import type { JsonRpcError } from "./jsonrpc"
 
 export type Entry =
@@ -17,11 +18,15 @@ export type Entry =
  *
  * `providerError` is the original provider error and becomes the final answer if
  * no further upstream is left to try (decision #36: passthrough).
+ *
+ * `cap: "params"` is the exception: the item regroups because of its parameters,
+ * not because the instance lacks the method, so no runtime note is recorded
+ * for it (capsig.ts).
  */
 export type UnsupportedItem = {
   originalIndex: number
   method: string
-  cap: "method" | "archive"
+  cap: CapabilityCap
   providerError: JsonRpcError
 }
 

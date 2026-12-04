@@ -12,6 +12,7 @@ const env = {
   ALCHEMY_KEY_A: "alchemy-a",
   ALCHEMY_KEY_B: "alchemy-b",
   ANKR_KEY: "ankr-main",
+  BLOCKSCOUT_API_KEY: "blockscout-main",
 }
 
 const examplePath = join(import.meta.dir, "..", "..", "..", "kiseki.yaml")
@@ -49,6 +50,7 @@ describe("kiseki.yaml (the design.md §15 example) — Milestone 2 DoD", () => {
       "alchemy-ethereum",
       "ankr-ethereum-aapi",
       "ankr-ethereum-node",
+      "blockscout-ethereum",
     ])
     expect(ethereum[0]!.adapter.capability()).toEqual({
       methods: ["eth_*", "trace_*", "debug_*", "replay_*"],
@@ -88,12 +90,48 @@ describe("kiseki.yaml (the design.md §15 example) — Milestone 2 DoD", () => {
     }
   })
 
+  test("Blockscout: universal primary on ethereum and base, public fallback on base", () => {
+    const loaded = loadConfigText(exampleText, { env, registry: buildRegistry() })
+    const model = buildModel(loaded, deps(), buildRegistry())
+
+    const ethereum = model.upstreams.get("ethereum")!
+    const blockscoutEth = ethereum.find(
+      (entry) => entry.adapter.name === "blockscout-ethereum",
+    )!
+    // The universal host serves the two existing methods plus the new native
+    // balance method; kiseki_getAccountBalance stays Ankr-only in Phase 1.
+    const methods = blockscoutEth.adapter.capability().methods
+    expect(methods).toContain("kiseki_getTransactionsByAddress")
+    expect(methods).toContain("kiseki_getTokenTransfers")
+    expect(methods).toContain("kiseki_getNativeBalance")
+    expect(methods).not.toContain("kiseki_getAccountBalance")
+    // The key travels in a header, so the URL carries no {apikey} placeholder
+    // — allowed because the instance has exactly one apikey (rule 7).
+    expect(blockscoutEth.config.url_template).toBe("https://api.blockscout.com/1/api/v2")
+
+    const base = model.upstreams.get("base")!
+    expect(base.map((entry) => entry.adapter.name)).toEqual([
+      "alchemy-base",
+      "blockscout-base",
+      "blockscout-base-public",
+    ])
+    const pub = base.find((entry) => entry.adapter.name === "blockscout-base-public")!
+    expect(pub.config.url_template).toBe("https://base.blockscout.com/api/v2")
+    // The public API has no credits: cost 0, the bucket is only a safety valve.
+    expect(pub.config.costs).toEqual({ "blockscout_*": 0 })
+  })
+
   test("reports the shared apikey identity across chains (§5.4 rule 8)", () => {
     const loaded = loadConfigText(exampleText, { env, registry: buildRegistry() })
-    expect(loaded.shared).toHaveLength(1)
-    expect(loaded.shared[0]!.provider).toBe("alchemy")
-    expect(loaded.shared[0]!.label).toBe("a")
-    expect(loaded.shared[0]!.chains.sort()).toEqual(["base", "ethereum"])
+    // Two identities are shared across chains: Alchemy key A and the
+    // Blockscout key (the same PRO key serves the universal host on both).
+    expect(loaded.shared).toHaveLength(2)
+    const alchemy = loaded.shared.find((entry) => entry.provider === "alchemy")!
+    expect(alchemy.label).toBe("a")
+    expect(alchemy.chains.sort()).toEqual(["base", "ethereum"])
+    const blockscout = loaded.shared.find((entry) => entry.provider === "blockscout")!
+    expect(blockscout.label).toBe("main")
+    expect(blockscout.chains.sort()).toEqual(["base", "ethereum"])
   })
 
   test("the shared identity really is ONE bucket shared by two chains (§5.4)", () => {

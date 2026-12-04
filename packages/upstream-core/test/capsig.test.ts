@@ -140,4 +140,14 @@ describe("RuntimeNotes (per instance, key-independent, design.md §8.3)", () => 
     expect(notes.hasMethodNote("u", "trace_block")).toBe(false)
     expect(notes.isArchiveDisabled("u")).toBe(false)
   })
+
+  test("a params regroup records no note: the instance stays usable", () => {
+    const notes = new RuntimeNotes()
+    notes.note("blockscout-ethereum", "params", "kiseki_getTransactionsByAddress")
+    expect(notes.hasMethodNote("blockscout-ethereum", "kiseki_getTransactionsByAddress")).toBe(
+      false,
+    )
+    expect(notes.methodsFor("blockscout-ethereum")).toEqual([])
+    expect(notes.isArchiveDisabled("blockscout-ethereum")).toBe(false)
+  })
 })

@@ -108,7 +108,14 @@ export const validateCrossField = (
       }
 
       // Rule 7 — the URL template must actually be usable.
-      if (!isPlaceholder(upstream.url_template)) {
+      //
+      // A single-key instance is exempt: with one key, every key resolves to
+      // the same URL by construction, so the placeholder carries no meaning —
+      // and some providers take the key in a header instead of the URL
+      // (Blockscout sends `Authorization: Bearer`, and its public instances
+      // have no key at all). With two or more keys the placeholder stays
+      // mandatory, otherwise the keys would be indistinguishable.
+      if (!isPlaceholder(upstream.url_template) && upstream.apikeys.length > 1) {
         add(
           `${base}.url_template`,
           "must contain the {apikey} placeholder, otherwise every apikey in the pool resolves to the same URL",
