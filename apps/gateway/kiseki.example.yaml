@@ -1,0 +1,24 @@
+# Example gateway config. Tokens are ${VAR} references only — never put a
+# raw token in this file. Copy to kiseki.yaml and set the variables.
+server:
+  host: "127.0.0.1"
+  port: 8181
+  auth:
+    methods: ["path"]
+    keys:
+      - label: "local"
+        token: "${KISEKI_KEY}"
+blocked_methods: []
+plugins:
+  - package: "@kiseki/alchemy"
+    config:
+      apikeys: ["${ALCHEMY_KEY}"]
+      chains: ["ethereum", "base"]
+  - package: "@kiseki/ankr"
+    config:
+      apikeys: ["${ANKR_KEY}"]
+      chains: ["ethereum", "base", "bsc"]
+  - package: "@kiseki/bsctrace"
+    config:
+      apikeys: []
+      chains: ["bsc"]

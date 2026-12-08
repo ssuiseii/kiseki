@@ -1,0 +1,32 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "paths": {
+      "@kiseki/engine": [
+        "../../packages/engine/dist/index.d.ts"
+      ],
+      "@kiseki/alchemy": [
+        "../../packages/providers/alchemy/dist/index.d.ts"
+      ],
+      "@kiseki/ankr": [
+        "../../packages/providers/ankr/dist/index.d.ts"
+      ],
+      "@kiseki/blockscout": [
+        "../../packages/providers/blockscout/dist/index.d.ts"
+      ],
+      "@kiseki/bsctrace": [
+        "../../packages/providers/bsctrace/dist/index.d.ts"
+      ],
+      "@kiseki/generic": [
+        "../../packages/providers/generic/dist/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src"
+  ]
+}

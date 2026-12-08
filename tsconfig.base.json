@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"],
+    "paths": {
+      "@kiseki/engine": ["./packages/engine/src/index.ts"],
+      "@kiseki/testkit": ["./packages/testkit/src/index.ts"],
+      "@kiseki/alchemy": ["./packages/providers/alchemy/src/index.ts"],
+      "@kiseki/ankr": ["./packages/providers/ankr/src/index.ts"],
+      "@kiseki/blockscout": ["./packages/providers/blockscout/src/index.ts"],
+      "@kiseki/bsctrace": ["./packages/providers/bsctrace/src/index.ts"],
+      "@kiseki/generic": ["./packages/providers/generic/src/index.ts"]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "@kiseki/gateway",
+  "version": "0.1.0",
+  "author": "vollerei",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "node --expose-internals --import tsx src/cli.ts",
+    "start": "node --expose-internals dist/cli.js"
+  },
+  "dependencies": {
+    "@cordisjs/fs": "^2.0.0-rc.2",
+    "@cordisjs/fs-node": "^1.0.0-rc.0",
+    "@cordisjs/hmr": "^2.0.0-rc.2",
+    "@hono/node-server": "^2.1.0",
+    "@kiseki/alchemy": "workspace:*",
+    "@kiseki/ankr": "workspace:*",
+    "@kiseki/blockscout": "workspace:*",
+    "@kiseki/bsctrace": "workspace:*",
+    "@kiseki/engine": "workspace:*",
+    "@kiseki/generic": "workspace:*",
+    "cordis": "^4.0.0-rc.15",
+    "hono": "^4.13.19",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

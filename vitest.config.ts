@@ -1,0 +1,22 @@
+import { fileURLToPath } from "node:url"
+import { defineConfig } from "vitest/config"
+
+const root = fileURLToPath(new URL("./", import.meta.url))
+
+export default defineConfig({
+  resolve: {
+    alias: [
+      { find: "@kiseki/engine", replacement: `${root}packages/engine/src/index.ts` },
+      { find: "@kiseki/testkit", replacement: `${root}packages/testkit/src/index.ts` },
+      { find: "@kiseki/alchemy", replacement: `${root}packages/providers/alchemy/src/index.ts` },
+      { find: "@kiseki/ankr", replacement: `${root}packages/providers/ankr/src/index.ts` },
+      { find: "@kiseki/blockscout", replacement: `${root}packages/providers/blockscout/src/index.ts` },
+      { find: "@kiseki/bsctrace", replacement: `${root}packages/providers/bsctrace/src/index.ts` },
+      { find: "@kiseki/generic", replacement: `${root}packages/providers/generic/src/index.ts` },
+    ],
+  },
+  test: {
+    include: ["apps/**/test/**/*.test.ts", "packages/**/test/**/*.test.ts"],
+    environment: "node",
+  },
+})

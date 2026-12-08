@@ -1,0 +1,36 @@
+import type { ProviderDefaults } from "@kiseki/engine"
+
+/**
+ * Free-tier defaults for the simplified form.
+ *
+ * Networks: the four the research note measured alive (`eth-mainnet`,
+ * `base-mainnet`, `arb-mainnet`, `polygon-mainnet`). Methods: `eth_*` only —
+ * `trace_*` and `debug_*` are NOT claimed, because the research note
+ * measured them rejected entirely on the Free tier (`-32600` "not available
+ * on the Free tier"); claiming them would burn CU on requests that can
+ * never succeed. Archive is full on all four chains (measured). Bucket:
+ * 330 CU/s, the example value from the full-form config.
+ *
+ * A paid plan (PAYG) that serves `trace_*`/`debug_*` is out of scope here:
+ * it uses a partial override or the full form.
+ */
+const alchemyChain = (network: string): ProviderDefaults["chains"][string] => [
+  {
+    suffix: "",
+    provider: "alchemy",
+    url_template: `https://${network}.g.alchemy.com/v2/{apikey}`,
+    methods: ["eth_*"],
+    archive: true,
+    buckets: [{ capacity: 330, refill_per_second: 330 }],
+  },
+]
+
+export const defaults: ProviderDefaults = {
+  package: "@kiseki/alchemy",
+  chains: {
+    ethereum: alchemyChain("eth-mainnet"),
+    base: alchemyChain("base-mainnet"),
+    arbitrum: alchemyChain("arb-mainnet"),
+    polygon: alchemyChain("polygon-mainnet"),
+  },
+}
