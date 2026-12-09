@@ -66,10 +66,10 @@ export const AlchemyProvider = {
           package: "@kiseki/alchemy",
           url_template: instance.url_template,
           apikeys: instance.publicKey
-            ? [{ token: "public", label: "public", buckets: instance.buckets }]
+            ? [{ token: "public", label: `${instance.provider}-public`, buckets: instance.buckets }]
             : config.apikeys.map((token, index) => ({
                 token,
-                label: String.fromCharCode(97 + index),
+                label: `${instance.provider}-${String.fromCharCode(97 + index)}`,
                 buckets: instance.buckets,
               })),
           methods: instance.methods,
