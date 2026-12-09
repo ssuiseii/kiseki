@@ -91,7 +91,7 @@ advertises `eth_*`; the generic provider advertises whatever
 | `kiseki_getNFTMetadata` | Ankr |
 | `kiseki_getInternalTransactionsByAddress` | Blockscout |
 | `kiseki_getInternalTransactionsByTransaction` | Blockscout |
-| `kiseki_getTransactionByHash` | Blockscout |
+| `kiseki_getTransactionByHash` | Blockscout, BSCTrace |
 | `kiseki_getBlockByNumber` | Blockscout |
 | `kiseki_getAddressCounters` | Blockscout |
 

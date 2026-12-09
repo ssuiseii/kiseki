@@ -16,15 +16,16 @@ provider's config narrows it further (see [config.md](config.md)).
 | dRPC | `ethereum`, `bsc`, `optimism` | Standard `eth_*` and `trace_*` methods, plus `debug_traceTransaction`. Archive on Ethereum and Optimism, not on BSC. |
 | Generic | As configured | Standard methods, whatever `methods` its config lists. |
 
-Blockscout's chain-id table covers 21 chains: `ethereum`,
+Blockscout's chain-id table covers 20 chains: `ethereum`,
 `optimism`, `arbitrum`, `arbitrum-one`, `base`, `polygon`, `zksync`,
-`bsc`, `avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`,
+`avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`,
 `mode`, `zora`, `sepolia`, `base-sepolia`, `optimism-sepolia`,
 `arbitrum-sepolia`, `polygon-amoy`. It reaches them through the
 universal host (`api.blockscout.com/{chainId}`), plus a public
 per-instance host for Ethereum (`eth.blockscout.com`) and Base
 (`base.blockscout.com` — public-only: the universal host is not a
-useful candidate there).
+useful candidate there). Blockscout does not serve BSC — BSC is
+covered by Ankr and BSCTrace instead.
 
 ## Canonical methods by provider
 
@@ -39,7 +40,7 @@ useful candidate there).
 | `kiseki_getNFTMetadata` | yes | — | — |
 | `kiseki_getInternalTransactionsByAddress` | — | yes | — |
 | `kiseki_getInternalTransactionsByTransaction` | — | yes | — |
-| `kiseki_getTransactionByHash` | — | yes | — |
+| `kiseki_getTransactionByHash` | — | yes | yes |
 | `kiseki_getBlockByNumber` | — | yes | — |
 | `kiseki_getAddressCounters` | — | yes | — |
 
@@ -49,7 +50,7 @@ useful candidate there).
 | --- | --- | --- | --- |
 | `ethereum` | Alchemy, Ankr, dRPC | All 12 (Ankr + Blockscout) | |
 | `base` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | Blockscout is public-host only. |
-| `bsc` | Ankr, dRPC | All 12 (Ankr + BSCTrace + Blockscout) | BSC's providers are Ankr and BSCTrace; Blockscout reaches it only through the universal host. |
+| `bsc` | Ankr, dRPC | 8 (Ankr + BSCTrace) | Blockscout does not serve BSC. The 4 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getInternalTransactionsByTransaction`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
 | `polygon` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | |
 | `arbitrum` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
 | `optimism` | Ankr, dRPC | All 12 (Ankr + Blockscout) | No Alchemy instance. |
@@ -61,9 +62,7 @@ useful candidate there).
 methods covers the whole canonical namespace on that chain. Where
 only Blockscout serves a chain, the 4 methods only Ankr serves
 (`kiseki_getAccountBalance`, `kiseki_getTokenPrice`,
-`kiseki_getNFTsByOwner`, `kiseki_getNFTMetadata`) are unavailable —
-except `kiseki_getAccountBalance`, which BSCTrace also serves on
-`bsc`.
+`kiseki_getNFTsByOwner`, `kiseki_getNFTMetadata`) are unavailable.
 
 Chain names in requests and canonical results are Kiseki names
 (`ethereum`, `base`, `bsc`, …). Provider aliases (`eth`, `bnb`,
