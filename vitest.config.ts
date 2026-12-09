@@ -12,6 +12,7 @@ export default defineConfig({
       { find: "@kiseki/ankr", replacement: `${root}packages/providers/ankr/src/index.ts` },
       { find: "@kiseki/blockscout", replacement: `${root}packages/providers/blockscout/src/index.ts` },
       { find: "@kiseki/bsctrace", replacement: `${root}packages/providers/bsctrace/src/index.ts` },
+      { find: "@kiseki/drpc", replacement: `${root}packages/providers/drpc/src/index.ts` },
       { find: "@kiseki/generic", replacement: `${root}packages/providers/generic/src/index.ts` },
     ],
   },

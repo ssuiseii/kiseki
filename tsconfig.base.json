@@ -25,6 +25,7 @@
       "@kiseki/ankr": ["./packages/providers/ankr/src/index.ts"],
       "@kiseki/blockscout": ["./packages/providers/blockscout/src/index.ts"],
       "@kiseki/bsctrace": ["./packages/providers/bsctrace/src/index.ts"],
+      "@kiseki/drpc": ["./packages/providers/drpc/src/index.ts"],
       "@kiseki/generic": ["./packages/providers/generic/src/index.ts"]
     }
   }

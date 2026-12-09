@@ -26,6 +26,7 @@
     "@kiseki/ankr": "workspace:*",
     "@kiseki/blockscout": "workspace:*",
     "@kiseki/bsctrace": "workspace:*",
+    "@kiseki/drpc": "workspace:*",
     "@kiseki/engine": "workspace:*",
     "@kiseki/generic": "workspace:*",
     "cordis": "^4.0.0-rc.15",

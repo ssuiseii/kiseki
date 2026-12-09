@@ -13,6 +13,7 @@ provider's config narrows it further (see [config.md](config.md)).
 | Ankr | `ethereum`, `base`, `bsc`, `polygon`, `arbitrum`, `optimism` | Standard `eth_*` methods, plus 6 canonical methods. |
 | Blockscout | Every chain in its chain-id table (below) | 8 canonical methods. No standard methods. |
 | BSCTrace | `bsc` | 6 canonical methods. No standard methods. |
+| dRPC | `ethereum`, `bsc`, `optimism` | Standard `eth_*` and `trace_*` methods, plus `debug_traceTransaction`. Archive on Ethereum and Optimism, not on BSC. |
 | Generic | As configured | Standard methods, whatever `methods` its config lists. |
 
 Blockscout's chain-id table covers 21 chains: `ethereum`,
@@ -46,12 +47,12 @@ useful candidate there).
 
 | Chain | Standard `eth_*` | Canonical methods | Notes |
 | --- | --- | --- | --- |
-| `ethereum` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | |
+| `ethereum` | Alchemy, Ankr, dRPC | All 12 (Ankr + Blockscout) | |
 | `base` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | Blockscout is public-host only. |
-| `bsc` | Ankr | All 12 (Ankr + BSCTrace + Blockscout) | BSC's providers are Ankr and BSCTrace; Blockscout reaches it only through the universal host. |
+| `bsc` | Ankr, dRPC | All 12 (Ankr + BSCTrace + Blockscout) | BSC's providers are Ankr and BSCTrace; Blockscout reaches it only through the universal host. |
 | `polygon` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | |
 | `arbitrum` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
-| `optimism` | Ankr | All 12 (Ankr + Blockscout) | No Alchemy instance. |
+| `optimism` | Ankr, dRPC | All 12 (Ankr + Blockscout) | No Alchemy instance. |
 | `zksync` | — | 8 (Blockscout) | No standard node provider: standard methods need a generic provider configured for the chain. |
 | `avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`, `mode`, `zora` | — | 8 (Blockscout) | Blockscout only, universal host. |
 | `sepolia`, `base-sepolia`, `optimism-sepolia`, `arbitrum-sepolia`, `polygon-amoy` | — | 8 (Blockscout) | Testnets, Blockscout only. |
