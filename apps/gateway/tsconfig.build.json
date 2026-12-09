@@ -21,6 +21,9 @@
       "@kiseki/bsctrace": [
         "../../packages/providers/bsctrace/dist/index.d.ts"
       ],
+      "@kiseki/drpc": [
+        "../../packages/providers/drpc/dist/index.d.ts"
+      ],
       "@kiseki/generic": [
         "../../packages/providers/generic/dist/index.d.ts"
       ]

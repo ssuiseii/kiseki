@@ -37,9 +37,9 @@ everything:
 import { z } from "zod"
 import { createPoolAdapter, type CoreDeps, type ProviderInstanceConfig } from "@kiseki/engine"
 import { DRPC_DEFAULTS } from "./defaults.js"
-import { DRPC_COSTS } from "./costs.js"
+import { DRPC_CU } from "./costs.js"
 import { matchDrpcCapability } from "./errors.js"
-import { DRPC_LIMITS } from "./limits.js"
+import { drpcLimits } from "./limits.js"
 
 export const Config = z.object({
   apikeys: z.array(z.string().min(1)).default([]),
@@ -67,20 +67,22 @@ export const DrpcProvider = {
         name: instanceName,
         provider: "drpc",
         package: "@kiseki/drpc",
-        url_template: `https://lb.drpc.org/ogrpc?network=${chain}&dkey={apikey}`,
+        url_template: `https://lb.drpc.live/${chain}/{apikey}`,
         apikeys: config.apikeys.map((token, index) => ({
           token,
           label: String.fromCharCode(97 + index),
-          buckets: [{ capacity: 100, refill_per_second: 10 }],
+          buckets: [{ capacity: 500, refill_per_second: 500 }],
         })),
-        methods: ["eth_*"],
+        methods: ["eth_*", "trace_*", "debug_traceTransaction"],
+        // Archive is per-chain for dRPC (true on Ethereum/Optimism,
+        // false on BSC); the real package reads it from its defaults.
         archive: true,
         ...(config.timeout_ms === undefined ? {} : { timeout_ms: config.timeout_ms }),
       }
       const adapter = createPoolAdapter(cfg, deps, {
-        costs: DRPC_COSTS,
+        costs: DRPC_CU,
         matchCapability: matchDrpcCapability,
-        limits: DRPC_LIMITS,
+        limits: drpcLimits(cfg.archive),
       })
       engine.registerAdapter(instanceName, adapter)
       engine.registry.register({
@@ -88,9 +90,9 @@ export const DrpcProvider = {
         provider: "drpc",
         packageName: "@kiseki/drpc",
         chains: [chain],
-        methods: ["eth_*"],
+        methods: ["eth_*", "trace_*", "debug_traceTransaction"],
         archive: true,
-        limits: DRPC_LIMITS,
+        limits: drpcLimits(cfg.archive),
         apikeys: cfg.apikeys.map((key) => ({
           label: key.label,
           identityDigest: createHash("sha256").update(`drpc:${key.token}`).digest("hex"),

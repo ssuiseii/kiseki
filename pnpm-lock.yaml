@@ -44,6 +44,9 @@ importers:
       '@kiseki/bsctrace':
         specifier: workspace:*
         version: link:../../packages/providers/bsctrace
+      '@kiseki/drpc':
+        specifier: workspace:*
+        version: link:../../packages/providers/drpc
       '@kiseki/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -153,6 +156,28 @@ importers:
         version: 5.9.3
 
   packages/providers/bsctrace:
+    dependencies:
+      '@kiseki/engine':
+        specifier: workspace:*
+        version: link:../../engine
+      cordis:
+        specifier: ^4.0.0-rc.15
+        version: 4.0.0-rc.15(@cordisjs/fs-node@1.0.0-rc.0)(@cordisjs/fs@2.0.0-rc.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@kiseki/testkit':
+        specifier: workspace:*
+        version: link:../../testkit
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/providers/drpc:
     dependencies:
       '@kiseki/engine':
         specifier: workspace:*

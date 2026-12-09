@@ -146,6 +146,7 @@ If no provider is ready, Kiseki waits for the earliest available provider to rec
 | Ankr       | Node RPC + Advanced API | Standard methods and 6 canonical methods on Ethereum, Base, BSC, Polygon, Arbitrum, and Optimism |
 | Blockscout | Explorer                | 8 canonical methods; see defaults.ts for supported chains                                        |
 | BSCTrace   | Explorer                | 6 canonical methods on BSC                                                                       |
+| dRPC       | Node RPC                | Standard eth_* and trace_* methods, plus debug_traceTransaction, on Ethereum, BSC, and Optimism |
 | Generic    | JSON-RPC endpoint       | Standard methods through a configurable url_template                                             |
 
 ## Getting started
@@ -318,7 +319,7 @@ apps/
 
 packages/
   engine/         Routing, quotas, registry, log planner/dispather, canonical-method contract
-  providers/      Alchemy, Ankr, Blockscout, BSCTrace, generic
+  providers/      Alchemy, Ankr, Blockscout, BSCTrace, dRPC, generic
   testkit/        Shared provider test harness
 ```
 

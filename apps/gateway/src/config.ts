@@ -23,6 +23,7 @@ import { AlchemyProvider } from "@kiseki/alchemy"
 import { AnkrProvider } from "@kiseki/ankr"
 import { BlockscoutProvider } from "@kiseki/blockscout"
 import { BsctraceProvider } from "@kiseki/bsctrace"
+import { DrpcProvider } from "@kiseki/drpc"
 import { GenericProvider } from "@kiseki/generic"
 
 const PluginEntrySchema = z.object({
@@ -59,6 +60,7 @@ export const PLUGIN_COMPONENTS = {
   "@kiseki/ankr": AnkrProvider,
   "@kiseki/blockscout": BlockscoutProvider,
   "@kiseki/bsctrace": BsctraceProvider,
+  "@kiseki/drpc": DrpcProvider,
   "@kiseki/generic": GenericProvider,
 } as const
 
