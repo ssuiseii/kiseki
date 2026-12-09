@@ -49,7 +49,7 @@ export const GenericProvider = {
         url_template: config.url_template,
         apikeys: config.apikeys.map((token, index) => ({
           token,
-          label: String.fromCharCode(97 + index),
+          label: `generic-${String.fromCharCode(97 + index)}`,
           buckets: [{ capacity: 100, refill_per_second: 10 }],
         })),
         methods: config.methods,
