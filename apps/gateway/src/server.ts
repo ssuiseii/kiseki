@@ -16,6 +16,13 @@
  * `finalized`, or `pending` tag — takes the minimal single-attempt path:
  * one attempt at the first adapter whose capability covers the method.
  * Grouping, regroup, and the full router are follow-up work.
+ *
+ * Pre-flight (Bun repo, confirmed 6 Dec 2026): a method no configured
+ * provider covers on the chain is rejected with -32601 ("method not
+ * supported by any configured upstream", data {chain, method, cap})
+ * before any upstream call and before any quota is charged. -32006
+ * ("no healthy provider") is only for providers that cover the method
+ * but are all sick, unsupported, or down — retryable, unlike -32601.
  */
 
 import { createHash } from "node:crypto"
@@ -30,6 +37,7 @@ import type { GatewayConfig } from "./config.js"
 
 const ERROR_UNAUTHORIZED = -32000
 const ERROR_INVALID_REQUEST = -32600
+const ERROR_METHOD_UNSUPPORTED = -32601
 const ERROR_NO_PROVIDER = -32006
 const ERROR_RATE_LIMITED = -32005
 const ERROR_MISCONFIGURED = -32008
@@ -191,6 +199,17 @@ async function handleGetLogs(
       reason: "fromBlock is after toBlock",
     })
   }
+  // Pre-flight: no configured provider covers eth_getLogs on this chain
+  // at all (archive is not part of this check — a provider that covers
+  // the method but not archive is a different failure, handled by the
+  // dispatcher). No upstream call, no quota charged.
+  if (buildCandidates(engine, chain, false).length === 0) {
+    return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
+      chain,
+      method: "eth_getLogs",
+      cap: "method",
+    })
+  }
   // Archive when the range reaches more than 128 blocks back from its own
   // end: for a range ending at head that is exactly the archive boundary,
   // and for any older range it is conservative (never wrong, only stricter).
@@ -264,7 +283,11 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
         return matchesMethod(candidate.capability().methods, method)
       })
     if (adapter === undefined) {
-      return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+      return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
+        chain,
+        method,
+        cap: "method",
+      })
     }
     const outcome = await adapter.attempt(
       {

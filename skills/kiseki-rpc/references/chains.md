@@ -1,6 +1,6 @@
 # Chains
 
-Which methods exist on a chain depends on that chain and on the gateway's configuration. Check this page before a first call on a chain you have not used before. A method that works on one chain can be `-32006` (no healthy provider) on another.
+Which methods exist on a chain depends on that chain and on the gateway's configuration. Check this page before a first call on a chain you have not used before. A method that works on one chain can be `-32601` (method not supported) or `-32006` (no healthy provider) on another.
 
 Chain names in requests and results are Kiseki names (`ethereum`, `base`, `bsc`, …). Short aliases (`eth`, `bnb`, `matic`, …) are rejected in canonical params.
 
@@ -33,7 +33,7 @@ The eight available on `bsc` are:
 - `kiseki_getNFTMetadata`
 - `kiseki_getTransactionByHash`
 
-The four unavailable on `bsc` answer `-32006`:
+The four unavailable on `bsc` answer `-32601`:
 
 - `kiseki_getInternalTransactionsByAddress`
 - `kiseki_getInternalTransactionsByTransaction`
@@ -65,7 +65,7 @@ The last five are testnets.
 
 ## Which four methods are missing on the eight-method chains
 
-On the Blockscout-only chains above, these four methods are unavailable and answer `-32006`:
+On the Blockscout-only chains above, these four methods are unavailable and answer `-32601`:
 
 - `kiseki_getAccountBalance`
 - `kiseki_getTokenPrice`
@@ -85,4 +85,4 @@ The eight methods available on the Blockscout-only chains are:
 
 ## Traces
 
-`trace_block`, `trace_transaction`, `trace_filter`, and `debug_traceTransaction` are standard methods, not canonical ones. They are served only on `ethereum`, `optimism`, and `bsc`, and only on gateways where a trace-capable provider is configured — on any other chain, or on a gateway without one, they answer `-32006`. `debug_traceTransaction` requires a tracer in params, e.g. `params: ["0x…", {"tracer": "callTracer"}]`; without one the call fails. `callTracer` works on all three chains; `prestateTracer` has only been verified on `ethereum`.
+`trace_block`, `trace_transaction`, `trace_filter`, and `debug_traceTransaction` are standard methods, not canonical ones. They are served only on `ethereum`, `optimism`, and `bsc`, and only on gateways where a trace-capable provider is configured — on any other chain, or on a gateway without one, they answer `-32601`. `debug_traceTransaction` requires a tracer in params, e.g. `params: ["0x…", {"tracer": "callTracer"}]`; without one the call fails. `callTracer` works on all three chains; `prestateTracer` has only been verified on `ethereum`.
