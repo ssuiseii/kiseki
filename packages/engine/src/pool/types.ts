@@ -1,7 +1,7 @@
 /** Pool option/hook types, split out of the old 1,223-line pool.ts. */
 
 import type { CoreDeps } from "../adapter.js"
-import { ApiKeyState } from "../bucket.js"
+import { ApiKeyState, KeyHealthState } from "../bucket.js"
 import type { BucketSpec } from "../bucket.js"
 import type { CostResolver } from "../cost.js"
 import type { CapabilityCap, CapabilityErrorMatcher } from "../capsig.js"
@@ -101,5 +101,11 @@ export type KeyAttempt =
   | { stop: true; outcome: ProviderOutcome }
   | { stop: false; reason: RetryReason }
 
-export type KeyRef = { state: ApiKeyState; label: string }
+export type KeyRef = {
+  /** Shared credit state for (provider, token) — one object per identity. */
+  state: ApiKeyState
+  /** Health of THIS (pool instance, key) pair — never shared across instances. */
+  health: KeyHealthState
+  label: string
+}
 
