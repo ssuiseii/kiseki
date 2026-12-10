@@ -9,6 +9,8 @@
 import { describe, expect, test } from "vitest"
 import { CanonicalDomainError } from "@kiseki/engine"
 import { checkTranslation, checkTranslationRejects } from "@kiseki/testkit"
+import { defaults } from "../src/defaults.js"
+import { ankrLimits } from "../src/limits.js"
 import {
   ANKR_CHAIN_ALIASES,
   ANKR_TRANSLATIONS,
@@ -394,5 +396,46 @@ describe("Ankr translations", () => {
   test("ethereum maps to Ankr's eth alias", () => {
     expect(ANKR_CHAIN_ALIASES["ethereum"]).toBe("eth")
     expect(ANKR_TRANSLATIONS).toHaveLength(6)
+  })
+})
+
+describe("Ankr defaults", () => {
+  test("serves six chains, two instances each (Advanced API + Node API)", () => {
+    expect(Object.keys(defaults.chains).sort()).toEqual([
+      "arbitrum",
+      "base",
+      "bsc",
+      "ethereum",
+      "optimism",
+      "polygon",
+    ])
+    for (const chain of ["ethereum", "base", "bsc", "polygon", "arbitrum", "optimism"] as const) {
+      const instances = defaults.chains[chain]!
+      expect(instances).toHaveLength(2)
+      expect(instances[0]!.provider).toBe("ankr-aapi")
+      expect(instances[0]!.methods).toEqual(["ankr_*"])
+      expect(instances[1]!.provider).toBe("ankr-node")
+      expect(instances[1]!.methods).toEqual(["eth_*"])
+    }
+  })
+
+  test("node archive is true for ethereum/base/bsc/polygon, false for arbitrum/optimism (measured 2026-12-10)", () => {
+    for (const chain of ["ethereum", "base", "bsc", "polygon"] as const) {
+      expect(defaults.chains[chain]![1]!.archive).toBe(true)
+    }
+    expect(defaults.chains["arbitrum"]![1]!.archive).toBe(false)
+    expect(defaults.chains["optimism"]![1]!.archive).toBe(false)
+  })
+
+  test("Advanced API instances stay archive: false (unmeasured)", () => {
+    for (const chain of ["ethereum", "base", "bsc", "polygon", "arbitrum", "optimism"] as const) {
+      expect(defaults.chains[chain]![0]!.archive).toBe(false)
+    }
+  })
+
+  test("the eth_getLogs profile follows each instance's own archive flag", () => {
+    expect(ankrLimits(true)[0]!.archive).toBe(true)
+    expect(ankrLimits(false)[0]!.archive).toBe(false)
+    expect(ankrLimits(true)[0]!.maxResults).toBe(10000)
   })
 })

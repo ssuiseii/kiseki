@@ -1,0 +1,189 @@
+/**
+ * Gateway HTTP surface: the -32601 pre-flight restore.
+ *
+ * A method no configured provider covers on the chain is rejected with
+ * -32601 ("method not supported by any configured upstream",
+ * data {chain, method, cap: "method"}) before any upstream call and
+ * before any quota is charged (Bun repo, confirmed 6 Dec 2026;
+ * docs/errors.md). -32006 stays for providers that cover the method
+ * but are all sick, unsupported, or down — retryable, unlike -32601.
+ */
+
+import { describe, expect, test } from "vitest"
+import { Context } from "cordis"
+import {
+  KisekiEngine,
+  type ProviderAdapter,
+  type ProviderOutcome,
+} from "@kiseki/engine"
+import { createApp } from "../src/server.js"
+import type { GatewayConfig } from "../src/config.js"
+
+type AttemptBehaviour = "success" | "sick" | "unsupported"
+
+function makeEngine(behaviour: AttemptBehaviour = "success"): {
+  engine: KisekiEngine
+  attempts: () => number
+} {
+  const engine = new KisekiEngine(new Context())
+  let calls = 0
+  const adapter: ProviderAdapter = {
+    name: "fake-ethereum-node",
+    provider: "fake",
+    capability: () => ({ methods: ["eth_*"], archive: true }),
+    limits: () => [],
+    weight: () => 1,
+    earliestReadyAt: () => 0,
+    misconfigured: () => undefined,
+    attempt: async (group): Promise<ProviderOutcome> => {
+      calls += 1
+      const method = group.items[0]?.method ?? ""
+      if (behaviour === "sick") return { kind: "sick", retryAtMs: 0 }
+      if (behaviour === "unsupported") {
+        return {
+          kind: "unsupported",
+          items: [
+            {
+              originalIndex: 0,
+              method,
+              cap: "method",
+              providerError: { code: -32601, message: "Method not found" },
+            },
+          ],
+        }
+      }
+      const result = method === "eth_getLogs" ? [] : "0x1"
+      return {
+        kind: "success",
+        entries: [{ originalIndex: 0, ok: true, result }],
+      }
+    },
+  }
+  engine.registry.register({
+    name: "fake-ethereum-node",
+    provider: "fake",
+    packageName: "@kiseki/fake",
+    chains: ["ethereum"],
+    methods: ["eth_*"],
+    archive: true,
+    apikeys: [{ label: "a", identityDigest: "0".repeat(64) }],
+  })
+  engine.registerAdapter("fake-ethereum-node", adapter)
+  return { engine, attempts: () => calls }
+}
+
+function makeConfig(): GatewayConfig {
+  return {
+    server: {
+      host: "127.0.0.1",
+      port: 8181,
+      auth: { methods: ["path"], keys: [{ label: "test", token: "test-key" }] },
+    },
+    blocked_methods: [],
+    plugins: [],
+  } as unknown as GatewayConfig
+}
+
+async function post(
+  app: ReturnType<typeof createApp>,
+  chain: string,
+  body: unknown,
+): Promise<{ status: number; json: Record<string, any> }> {
+  const response = await app.request(`http://localhost/${chain}/test-key`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  return { status: response.status, json: (await response.json()) as Record<string, any> }
+}
+
+describe("gateway -32601 pre-flight", () => {
+  test("an unserved method is rejected with -32601 and no adapter attempt", async () => {
+    const { engine, attempts } = makeEngine()
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "kiseki_getTokenPrice",
+      params: [{ contract: "0x0000000000000000000000000000000000000001" }],
+    })
+    expect(status).toBe(200)
+    expect(json.error.code).toBe(-32601)
+    expect(json.error.message).toBe("method not supported by any configured upstream")
+    expect(json.error.data).toEqual({ chain: "ethereum", method: "kiseki_getTokenPrice", cap: "method" })
+    expect(attempts()).toBe(0)
+  })
+
+  test("a served method reaches the adapter", async () => {
+    const { engine, attempts } = makeEngine()
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_blockNumber",
+      params: [],
+    })
+    expect(status).toBe(200)
+    expect(json.result).toBe("0x1")
+    expect(attempts()).toBe(1)
+  })
+
+  test("a sick adapter still answers -32006", async () => {
+    const { engine, attempts } = makeEngine("sick")
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_blockNumber",
+      params: [],
+    })
+    expect(status).toBe(200)
+    expect(json.error.code).toBe(-32006)
+    expect(json.error.message).toBe("no healthy provider")
+    expect(attempts()).toBe(1)
+  })
+
+  test("an unsupported outcome stays -32006", async () => {
+    const { engine } = makeEngine("unsupported")
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_blockNumber",
+      params: [],
+    })
+    expect(status).toBe(200)
+    expect(json.error.code).toBe(-32006)
+    expect(json.error.message).toBe("no healthy provider")
+  })
+
+  test("eth_getLogs on a chain no provider covers is -32601, without an attempt", async () => {
+    const { engine, attempts } = makeEngine()
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "zksync", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x0", toBlock: "0x9" }],
+    })
+    expect(status).toBe(200)
+    expect(json.error.code).toBe(-32601)
+    expect(json.error.message).toBe("method not supported by any configured upstream")
+    expect(json.error.data).toEqual({ chain: "zksync", method: "eth_getLogs", cap: "method" })
+    expect(attempts()).toBe(0)
+  })
+
+  test("eth_getLogs on a covered chain dispatches and returns logs", async () => {
+    const { engine, attempts } = makeEngine()
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x0", toBlock: "0x9" }],
+    })
+    expect(status).toBe(200)
+    expect(json.result).toEqual([])
+    expect(attempts()).toBe(1)
+  })
+})

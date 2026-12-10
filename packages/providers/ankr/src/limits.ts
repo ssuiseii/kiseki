@@ -8,19 +8,22 @@
  * failed at one start, 10,000 passed at an older start), so
  * `maxBlockRange` is `null` and `unknownRangeLimit` is true — the
  * planner caps density-derived chunks at 1,000 blocks instead of
- * trusting any threshold. Archive is false for both Ankr instances in
- * the simplified form (conservative, mirroring the full-form example).
+ * trusting any threshold. Archive is per-chain, not per-provider —
+ * measured live 2026-12-10 (notes/research-notes/ankr-archive.md):
+ * full archive on ethereum, base, bsc, polygon; arbitrum bounded to
+ * head-100k; optimism unmeasured — so this is a factory, and
+ * `index.ts` passes each instance's own archive flag (dRPC precedent).
  * Unfiltered start: 10 blocks passed twice on all chains.
  */
 
 import type { MethodLimitProfile } from "@kiseki/engine"
 
-export const ANKR_LIMITS: readonly MethodLimitProfile[] = [
+export const ankrLimits = (archive: boolean): readonly MethodLimitProfile[] => [
   {
     method: "eth_getLogs",
     maxBlockRange: null,
     maxResults: 10000,
-    archive: false,
+    archive,
     unknownRangeLimit: true,
     matchLimitError: (error) => {
       if (error.code === -32200) return "result_count"

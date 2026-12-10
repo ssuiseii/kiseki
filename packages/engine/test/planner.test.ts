@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest"
 import { planGetLogs, type MethodLimitProfile } from "../src/index.js"
 import { ALCHEMY_LIMITS } from "../../providers/alchemy/src/limits.js"
-import { ANKR_LIMITS } from "../../providers/ankr/src/limits.js"
+import { ankrLimits } from "../../providers/ankr/src/limits.js"
 
 const alchemy = ALCHEMY_LIMITS[0]!
-const ankr = ANKR_LIMITS[0]!
+const ankr = ankrLimits(false)[0]!
 
 /** A drpc-style profile: the engine must support it with no code change. */
 const drpc: MethodLimitProfile = {

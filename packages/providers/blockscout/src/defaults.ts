@@ -14,7 +14,6 @@ export const BLOCKSCOUT_CHAIN_IDS: Readonly<Record<string, number>> = {
   base: 8453,
   polygon: 137,
   zksync: 324,
-  bsc: 56,
   avalanche: 43114,
   gnosis: 100,
   linea: 59144,
