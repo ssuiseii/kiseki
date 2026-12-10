@@ -21,7 +21,7 @@ import {
   type ProviderInstanceConfig,
 } from "@kiseki/engine"
 import { ANKR_COSTS } from "./costs.js"
-import { ANKR_LIMITS } from "./limits.js"
+import { ankrLimits } from "./limits.js"
 import { ANKR_TRANSLATIONS } from "./translate.js"
 import { defaults } from "./defaults.js"
 import { matchAnkrCapability } from "./errors.js"
@@ -84,7 +84,7 @@ export const AnkrProvider = {
         const adapter = createPoolAdapter(cfg, deps, {
           costs: ANKR_COSTS,
           matchCapability: matchAnkrCapability,
-          limits: ANKR_LIMITS,
+          limits: ankrLimits(instance.archive),
           translations: ANKR_TRANSLATIONS,
         })
         engine.registerAdapter(instanceName, adapter)
@@ -95,7 +95,7 @@ export const AnkrProvider = {
           chains: [chain],
           methods: instance.methods,
           archive: instance.archive,
-          limits: ANKR_LIMITS,
+          limits: ankrLimits(instance.archive),
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,
             identityDigest: createHash("sha256")

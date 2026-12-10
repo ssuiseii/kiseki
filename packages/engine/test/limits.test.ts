@@ -5,7 +5,7 @@ import {
   type JsonRpcError,
 } from "../src/index.js"
 import { ALCHEMY_LIMITS } from "../../providers/alchemy/src/limits.js"
-import { ANKR_LIMITS } from "../../providers/ankr/src/limits.js"
+import { ankrLimits } from "../../providers/ankr/src/limits.js"
 
 const error = (code: number, message: string): JsonRpcError => ({ code, message })
 
@@ -50,14 +50,14 @@ describe("provider limit profiles", () => {
   })
 
   test("Ankr declares 10,000 results with an unknown range limit", () => {
-    const profile = ANKR_LIMITS.find((p) => p.method === "eth_getLogs")
+    const profile = ankrLimits(false).find((p) => p.method === "eth_getLogs")
     expect(profile?.maxBlockRange).toBeNull()
     expect(profile?.maxResults).toBe(10000)
     expect(profile?.unknownRangeLimit).toBe(true)
   })
 
   test("limitKindFor prefers the provider matcher, then the generic table", () => {
-    const ankr = ANKR_LIMITS[0]!
+    const ankr = ankrLimits(false)[0]!
     expect(limitKindFor(ankr, error(-32200, "query exceeds max results 10000"))).toBe("result_count")
     expect(limitKindFor(ankr, error(-32062, "Block range is too large"))).toBe("block_range")
     expect(limitKindFor(ankr, error(-32602, "invalid params"))).toBeNull()

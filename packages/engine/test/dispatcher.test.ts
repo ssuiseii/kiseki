@@ -8,10 +8,10 @@ import {
   type ProviderOutcome,
 } from "../src/index.js"
 import { ALCHEMY_LIMITS } from "../../providers/alchemy/src/limits.js"
-import { ANKR_LIMITS } from "../../providers/ankr/src/limits.js"
+import { ankrLimits } from "../../providers/ankr/src/limits.js"
 
 const alchemyProfile = ALCHEMY_LIMITS[0]!
-const ankrProfile = ANKR_LIMITS[0]!
+const ankrProfile = ankrLimits(false)[0]!
 
 type FakeBehaviour = (params: Record<string, unknown>) => ProviderOutcome
 
