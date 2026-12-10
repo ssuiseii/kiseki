@@ -6,9 +6,15 @@
  * (decision #24). Refill is continuous and lazy — computed on read, no timers
  * (design.md §5.2).
  *
- * The registry also owns per-identity health (cooldown), because a 429 on a key
- * is a property of the key, not of the chain instance that happened to see it
- * (design.md §19: cooldown per apikey is identity-keyed).
+ * Only the CREDITS are shared. Health (cooldowns: misconfigured / unhealthy /
+ * rate_limited) is per pool instance — see `KeyHealthState` below. A 403 on
+ * one chain is evidence about that chain's instance (e.g. the key is not
+ * allowed for that blockchain), not about the key everywhere: sharing the
+ * diagnosis let one chain's rejection park every chain that uses the same
+ * key (Ankr Optimism 403, measured 2026-12-10). The one shared consequence
+ * of a 429 stays intact: `drain()` empties the shared buckets, so every
+ * instance sees the limit through its credit check even though the
+ * `rate_limited` cooldown label is per-instance.
  */
 
 export type BucketSpec = {
@@ -64,22 +70,16 @@ const refillInto = (bucket: Bucket, nowMs: number): void => {
 }
 
 /**
- * One apikey's live quota + health state. Shared by every chain instance that
+ * One apikey's live quota state. Shared by every chain instance that
  * references the identity, so `deduct` is visible everywhere at once.
+ * Credits only — health lives per pool instance (`KeyHealthState`).
  */
 export class ApiKeyState {
   readonly provider: string
   readonly token: string
   readonly buckets: Bucket[]
-  readonly health: KeyHealth
 
-  constructor(
-    provider: string,
-    token: string,
-    specs: readonly BucketSpec[],
-    nowMs: number,
-    health?: KeyHealth,
-  ) {
+  constructor(provider: string, token: string, specs: readonly BucketSpec[], nowMs: number) {
     this.provider = provider
     this.token = token
     this.buckets = specs.map((spec) => ({
@@ -88,7 +88,6 @@ export class ApiKeyState {
       credits: spec.capacity, // restart = full bucket (design.md §5.6)
       lastRefillMs: nowMs,
     }))
-    this.health = health ?? { cooldownUntilMs: 0, consecutiveFailures: 0 }
   }
 
   /** Current credits of every bucket, refilled lazily up to `nowMs`. */
@@ -112,30 +111,8 @@ export class ApiKeyState {
     return min < 0 ? 0 : min
   }
 
-  cooldownRemainingMs(nowMs: number): number {
-    return Math.max(0, this.health.cooldownUntilMs - nowMs)
-  }
-
-  /**
-   * The reason the key is cooling down right now, or undefined when it is ready.
-   *
-   * A stale label without a cooldown is ignored on purpose: the cooldown is the
-   * condition, the label only names it.
-   */
-  activeCooldownReason(nowMs: number): CooldownReason | undefined {
-    if (this.cooldownRemainingMs(nowMs) <= 0) return undefined
-    return this.health.cooldownReason
-  }
-
-  /** HTTP status of the last config-style rejection, while that reason is active. */
-  misconfiguredHttpStatus(nowMs: number): number | undefined {
-    if (this.activeCooldownReason(nowMs) !== "misconfigured") return undefined
-    return this.health.misconfiguredStatus
-  }
-
-  /** Can this key serve `cost` right now? All buckets must afford it (§5.5 rule 5). */
-  canAfford(cost: number, nowMs: number): boolean {
-    if (this.cooldownRemainingMs(nowMs) > 0) return false
+  /** Can the CREDIT side serve `cost` right now? All buckets must afford it (§5.5 rule 5). Health (cooldown) is checked separately, per instance. */
+  canAffordCredits(cost: number, nowMs: number): boolean {
     for (const bucket of this.buckets) {
       refillInto(bucket, nowMs)
       if (bucket.credits < cost) return false
@@ -155,12 +132,25 @@ export class ApiKeyState {
   }
 
   /**
-   * Epoch ms at which this key could serve `cost` again (design.md §12.2):
-   * `now + max( max_b((cost - credits_b) / refill_b), cooldownRemaining )`.
-   * Infinity when a bucket can never afford the cost (cost > capacity).
+   * Empty every bucket (design.md §11.2: a 429 drains the key to zero).
+   * Shared, so a rate limit seen on one chain blocks the others through
+   * their credit check even though the cooldown label is per-instance.
    */
-  readyAtMs(cost: number, nowMs: number): number {
-    let waitMs = this.cooldownRemainingMs(nowMs)
+  drain(nowMs: number): void {
+    for (const bucket of this.buckets) {
+      refillInto(bucket, nowMs)
+      bucket.credits = 0
+    }
+  }
+
+  /**
+   * Epoch ms at which the CREDIT side could serve `cost` again (design.md §12.2):
+   * `now + max_b((cost - credits_b) / refill_b)`.
+   * Infinity when a bucket can never afford the cost (cost > capacity).
+   * The health cooldown is added by the caller, per instance.
+   */
+  readyAtCredits(cost: number, nowMs: number): number {
+    let waitMs = 0
     for (const bucket of this.buckets) {
       refillInto(bucket, nowMs)
       const deficit = cost - bucket.credits
@@ -175,6 +165,55 @@ export class ApiKeyState {
     }
     return nowMs + waitMs
   }
+}
+
+/**
+ * One (pool instance, apikey) pair's live health state. Owned by the pool,
+ * never shared: the evidence for a cooldown always comes from this
+ * instance's own calls, so a diagnosis formed on one chain must not leak
+ * onto another (a 403 for "key not allowed for this blockchain" is a
+ * per-chain fact, not a broken key). A fresh pool starts healthy; a config
+ * reload creates a new pool, so no explicit clear-on-reload is needed.
+ *
+ * Credits stay shared (`ApiKeyState`) — that is the only thing the upstream
+ * meters per key. The one place the two meet is a 429: the pool drains the
+ * shared buckets (see `ApiKeyState.drain`) and parks only its own health
+ * here, so the other instances still see the limit through their credit
+ * check.
+ */
+export class KeyHealthState {
+  readonly health: KeyHealth
+
+  constructor() {
+    this.health = { cooldownUntilMs: 0, consecutiveFailures: 0 }
+  }
+
+  cooldownRemainingMs(nowMs: number): number {
+    return Math.max(0, this.health.cooldownUntilMs - nowMs)
+  }
+
+  /**
+   * The reason this instance's key is cooling down right now, or undefined
+   * when it is ready.
+   *
+   * A stale label without a cooldown is ignored on purpose: the cooldown is the
+   * condition, the label only names it.
+   */
+  activeCooldownReason(nowMs: number): CooldownReason | undefined {
+    if (this.cooldownRemainingMs(nowMs) <= 0) return undefined
+    return this.health.cooldownReason
+  }
+
+  /** HTTP status of the last config-style rejection, while that reason is active. */
+  misconfiguredHttpStatus(nowMs: number): number | undefined {
+    if (this.activeCooldownReason(nowMs) !== "misconfigured") return undefined
+    return this.health.misconfiguredStatus
+  }
+
+  /** Epoch ms at which this instance's key is servable again (health side only). */
+  readyAtMs(nowMs: number): number {
+    return Math.max(nowMs, this.health.cooldownUntilMs)
+  }
 
   /** Success resets the failure streak (design.md §13). */
   markSuccess(): void {
@@ -186,18 +225,13 @@ export class ApiKeyState {
   }
 
   /**
-   * 429: the key hit its limit. Drain every bucket to zero and park the key
-   * until refill (design.md §11.2) — this is a limit, not sickness, so the
-   * cooldown is not exponential.
+   * 429: park this instance's key until `untilMs` (design.md §11.2) — this
+   * is a limit, not sickness, so the cooldown is not exponential. The
+   * caller drains the shared buckets first and passes the refill-based
+   * estimate (or the upstream's Retry-After) as `untilMs`.
    */
-  markRateLimited(nowMs: number, retryAtMs?: number): void {
-    for (const bucket of this.buckets) {
-      refillInto(bucket, nowMs)
-      bucket.credits = 0
-    }
-    const estimate = this.readyAtMs(1, nowMs)
-    const until = retryAtMs !== undefined && retryAtMs > nowMs ? retryAtMs : estimate
-    this.health.cooldownUntilMs = Math.max(this.health.cooldownUntilMs, until)
+  markRateLimited(untilMs: number): void {
+    this.health.cooldownUntilMs = Math.max(this.health.cooldownUntilMs, untilMs)
     // A 429 is a statement about the limit, not about the configuration, so it
     // relabels the cooldown it extends.
     this.health.cooldownReason = "rate_limited"
@@ -205,7 +239,7 @@ export class ApiKeyState {
   }
 
   /**
-   * 5xx / timeout / connection failure: exponential key cooldown
+   * 5xx / timeout / connection failure: exponential cooldown
    * `1s → 2s → … cap 60s` (design.md §13).
    *
    * `misconfigured` uses the same ladder but names a different cause: the key
@@ -238,11 +272,6 @@ export class ApiKeyState {
   /**
    * Drop a `misconfigured` diagnosis and its cooldown, leaving every other
    * reason untouched.
-   *
-   * Called from the reload path: a rejection for configuration reasons is most
-   * likely fixed by the config change itself, so keeping the old cooldown would
-   * hold a now-correct instance back for up to a minute. Health and capacity
-   * cooldowns are still true after a config edit, so they stay.
    */
   clearMisconfigured(): boolean {
     if (this.health.cooldownReason !== "misconfigured") return false
@@ -269,10 +298,12 @@ export class BucketRegistry {
   /**
    * Fetch-or-create the shared state for `(provider, token)`.
    *
-   * On config reload the same identity keeps its credits and health. If the
+   * On config reload the same identity keeps its credits. If the
    * bucket spec changed, capacity/refill are updated in place and credits are
    * clamped to the new capacity; if the NUMBER of buckets changed, buckets are
    * rebuilt (credits reset to capacity) because the dimensions no longer line up.
+   * Health is not kept here at all (per pool instance), so a reload — which
+   * creates new pools — starts healthy by construction.
    */
   get(
     provider: string,
@@ -288,13 +319,7 @@ export class BucketRegistry {
     }
 
     if (existing.buckets.length !== specs.length) {
-      const rebuilt = new ApiKeyState(
-        provider,
-        token,
-        specs,
-        this.now(),
-        existing.health,
-      )
+      const rebuilt = new ApiKeyState(provider, token, specs, this.now())
       this.states.set(key, rebuilt)
       return rebuilt
     }
@@ -332,26 +357,6 @@ export class BucketRegistry {
     for (const key of [...this.states.keys()]) {
       if (!keep.has(key)) this.states.delete(key)
     }
-  }
-
-  /**
-   * Drop the `misconfigured` diagnosis of every identity in `identities`.
-   *
-   * The reload path calls this for the identities used by instances whose config
-   * changed: a rejection for configuration reasons is most likely fixed by that
-   * very change, so the stale cooldown must not keep holding the instance back.
-   * Identities with a health or capacity cooldown are left alone.
-   *
-   * Returns the identities that were actually cleared, for the reload log line.
-   */
-  clearMisconfigured(identities: Iterable<{ provider: string; token: string }>): number {
-    let cleared = 0
-    for (const identity of identities) {
-      const state = this.states.get(identityKey(identity.provider, identity.token))
-      if (state === undefined) continue
-      if (state.clearMisconfigured()) cleared += 1
-    }
-    return cleared
   }
 
   /** Snapshot for metrics / debugging. Never exposes tokens beyond their identity. */

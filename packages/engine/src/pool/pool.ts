@@ -1,4 +1,5 @@
 import type { MisconfiguredState } from "../adapter.js"
+import { KeyHealthState } from "../bucket.js"
 import { getText, postJson, type PostJsonOptions } from "../http.js"
 import { canonicalMappingFailed, canonicalTransportUnsupported, invalidCanonicalParams, isCanonicalDomainError, isHttpPlanDone, unservableParams, type HttpRequestDescriptor, type HttpRequestResult, type HttpRequestStep, type MethodTranslation } from "../canonical/namespace.js"
 import { classifyBody, classifyResponse, classifyRest, verdictToEntry, type ItemVerdict } from "../result.js"
@@ -41,6 +42,9 @@ export class ApikeyPool {
     this.keys = options.keys.map((key) => ({
       label: key.label,
       state: options.deps.bucketRegistry.get(options.provider, key.token, key.buckets),
+      // Fresh health per (instance, key): a diagnosis formed on this instance
+      // must never leak onto another chain that shares the same token.
+      health: new KeyHealthState(),
     }))
   }
 
@@ -54,7 +58,7 @@ export class ApikeyPool {
     return this.keys.map((key) => ({
       label: key.label,
       credits: key.state.credits(nowMs),
-      cooldownMs: key.state.cooldownRemainingMs(nowMs),
+      cooldownMs: key.health.cooldownRemainingMs(nowMs),
     }))
   }
 
@@ -66,7 +70,7 @@ export class ApikeyPool {
     const nowMs = this.options.deps.now()
     let total = 0
     for (const key of this.keys) {
-      if (key.state.cooldownRemainingMs(nowMs) > 0) continue
+      if (key.health.cooldownRemainingMs(nowMs) > 0) continue
       total += key.state.headroom(nowMs)
     }
     return total
@@ -77,7 +81,10 @@ export class ApikeyPool {
     const nowMs = this.options.deps.now()
     let earliest = Number.POSITIVE_INFINITY
     for (const key of this.keys) {
-      const readyAt = key.state.readyAtMs(1, nowMs)
+      const readyAt = Math.max(
+        key.health.readyAtMs(nowMs),
+        key.state.readyAtCredits(1, nowMs),
+      )
       if (readyAt < earliest) earliest = readyAt
     }
     return earliest
@@ -92,7 +99,8 @@ export class ApikeyPool {
   }
 
   /**
-   * Configuration diagnosis derived from key state, never stored on the pool.
+   * Configuration diagnosis derived from THIS instance's key health, never
+   * stored on the pool.
    *
    * The instance counts as misconfigured only when EVERY key is cooling down with
    * `cooldownReason === "misconfigured"`. A key that was never tried (out of
@@ -100,9 +108,10 @@ export class ApikeyPool {
    * diagnosis: those keys will recover, so `-32005` with a Retry-After is the
    * truthful answer, not `-32008`.
    *
-   * Because `ApiKeyState` is identity-keyed, a chain instance sharing the same
-   * key derives the same diagnosis from the same state — nothing is snapshotted
-   * here, and a diagnosis formed on ethereum is visible on base.
+   * Health is per (instance, key): a diagnosis formed on this instance is
+   * invisible to the other chain instances that share the same token, so a
+   * chain-scoped rejection (e.g. a key not allowed for that blockchain) can
+   * no longer park every chain.
    */
   misconfigured(): MisconfiguredState | undefined {
     if (this.keys.length === 0) return undefined
@@ -111,14 +120,14 @@ export class ApikeyPool {
     let untilMs = Number.POSITIVE_INFINITY
     let status: number | undefined
     for (const key of this.keys) {
-      if (key.state.activeCooldownReason(nowMs) !== "misconfigured") return undefined
-      const remaining = key.state.cooldownRemainingMs(nowMs)
+      if (key.health.activeCooldownReason(nowMs) !== "misconfigured") return undefined
+      const remaining = key.health.cooldownRemainingMs(nowMs)
       const keyUntilMs = nowMs + remaining
       if (keyUntilMs < untilMs) {
         untilMs = keyUntilMs
         // The status belongs to the key that recovers first: that is the key whose
         // next answer will re-derive the truth for the whole instance.
-        status = key.state.misconfiguredHttpStatus(nowMs)
+        status = key.health.misconfiguredHttpStatus(nowMs)
       }
     }
 
@@ -404,7 +413,10 @@ export class ApikeyPool {
     for (;;) {
       const nowMs = now()
       const ready = this.keys.filter(
-        (key) => !tried.has(key.label) && key.state.canAfford(eligibility, nowMs),
+        (key) =>
+          !tried.has(key.label) &&
+          key.health.cooldownRemainingMs(nowMs) === 0 &&
+          key.state.canAffordCredits(eligibility, nowMs),
       )
 
       if (ready.length === 0) {
@@ -434,7 +446,10 @@ export class ApikeyPool {
       if (result.stop) return result.outcome
 
       if (result.reason === "rate_limited") {
-        retryAtMs = Math.min(retryAtMs, key.state.readyAtMs(eligibility, now()))
+        retryAtMs = Math.min(
+          retryAtMs,
+          Math.max(key.health.readyAtMs(now()), key.state.readyAtCredits(eligibility, now())),
+        )
         observer?.onKeyFailover?.(this.instance)
         continue
       }
@@ -517,7 +532,7 @@ export class ApikeyPool {
       verdicts.push(...rpcResult.verdicts)
     }
 
-    key.state.markSuccess()
+    key.health.markSuccess()
     this.crossKeyFailures = 0
 
     const outcome = this.poolOutcome(verdicts, prepared, group.chain)
@@ -722,7 +737,15 @@ export class ApikeyPool {
       case "capability_mismatch":
         return { kind: "verdict", verdict }
       case "rate_limited": {
-        key.state.markRateLimited(now(), verdict.retryAfterMs)
+        // Drain the SHARED buckets first: every instance sees the limit
+        // through its credit check. Park only this instance's health.
+        const nowMs = now()
+        key.state.drain(nowMs)
+        const untilMs =
+          verdict.retryAfterMs !== undefined && verdict.retryAfterMs > nowMs
+            ? verdict.retryAfterMs
+            : key.state.readyAtCredits(1, nowMs)
+        key.health.markRateLimited(untilMs)
         observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
         logger.warn("apikey rate limited", {
           upstream: this.instance,
@@ -734,7 +757,7 @@ export class ApikeyPool {
         return { kind: "retry", reason: "rate_limited" }
       }
       case "misconfigured": {
-        key.state.markFailure(now(), "misconfigured", verdict.status)
+        key.health.markFailure(now(), "misconfigured", verdict.status)
         observer?.onKeyAttempt?.(this.instance, key.label, "misconfigured")
         logger.warn("upstream rejected the call as misconfigured", {
           upstream: this.instance,
@@ -746,7 +769,7 @@ export class ApikeyPool {
       case "server_error": {
         // A GET serves a read-only canonical method, so a transport failure is
         // always a safe retry — there is no sendRaw ambiguity to preserve here.
-        key.state.markFailure(now())
+        key.health.markFailure(now())
         observer?.onKeyAttempt?.(this.instance, key.label, "server_error")
         logger.warn("upstream failure", {
           upstream: this.instance,
@@ -796,7 +819,7 @@ export class ApikeyPool {
     // reached the node" and "unknown" is the whole ballgame (design.md §11.3).
     if (response.kind === "transport_error") {
       if (nonIdempotent && response.reachedNode) {
-        key.state.markFailure(now())
+        key.health.markFailure(now())
         observer?.onKeyAttempt?.(this.instance, key.label, "ambiguous")
         logger.warn("sendRaw ambiguous", {
           upstream: this.instance,
@@ -805,7 +828,7 @@ export class ApikeyPool {
         })
         return { kind: "stop", outcome: { kind: "ambiguous" } }
       }
-      key.state.markFailure(now())
+      key.health.markFailure(now())
       observer?.onKeyAttempt?.(this.instance, key.label, `transport:${response.reason}`)
       logger.warn("upstream transport failure", {
         upstream: this.instance,
@@ -820,7 +843,15 @@ export class ApikeyPool {
 
     switch (responseClass.kind) {
       case "rate_limited": {
-        key.state.markRateLimited(now(), responseClass.retryAfterMs)
+        // Drain the SHARED buckets first: every instance sees the limit
+        // through its credit check. Park only this instance's health.
+        const nowMs = now()
+        key.state.drain(nowMs)
+        const untilMs =
+          responseClass.retryAfterMs !== undefined && responseClass.retryAfterMs > nowMs
+            ? responseClass.retryAfterMs
+            : key.state.readyAtCredits(1, nowMs)
+        key.health.markRateLimited(untilMs)
         observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
         logger.warn("apikey rate limited", {
           upstream: this.instance,
@@ -835,7 +866,7 @@ export class ApikeyPool {
       case "unauthorized": {
         // 401/403 is the gateway rejecting the key, not the provider being sick:
         // same class of problem as a 4xx that never became a JSON-RPC answer.
-        key.state.markFailure(now(), "misconfigured", responseClass.status)
+        key.health.markFailure(now(), "misconfigured", responseClass.status)
         observer?.onKeyAttempt?.(this.instance, key.label, "unauthorized")
         logger.warn("apikey rejected by provider", {
           upstream: this.instance,
@@ -850,7 +881,7 @@ export class ApikeyPool {
         // The body was not a JSON-RPC envelope, so no node ever answered this
         // call. Never log the body: a gateway error page is not guaranteed to be
         // free of secrets.
-        key.state.markFailure(now(), "misconfigured", responseClass.status)
+        key.health.markFailure(now(), "misconfigured", responseClass.status)
         if (nonIdempotent) {
           // We cannot prove the request never reached the node, so the sendRaw
           // contract still stops BOTH levels (invariant 3). The key keeps the
@@ -875,7 +906,7 @@ export class ApikeyPool {
       }
 
       case "server_error": {
-        key.state.markFailure(now())
+        key.health.markFailure(now())
         if (nonIdempotent) {
           // Timeout / reset / 5xx: we cannot know whether the tx reached the
           // node. Stop BOTH levels (design.md §11.3).
@@ -926,7 +957,7 @@ export class ApikeyPool {
     if (classified.verdicts.length === 0 || classified.missing.length > 0) {
       // Broken or partial body: not authoritative. READ → next key; sendRaw →
       // ambiguous, because we cannot tell whether the tx was accepted.
-      key.state.markFailure(now())
+      key.health.markFailure(now())
       if (nonIdempotent) {
         observer?.onKeyAttempt?.(this.instance, key.label, "ambiguous")
         logger.warn("sendRaw ambiguous", {
