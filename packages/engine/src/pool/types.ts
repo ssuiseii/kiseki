@@ -13,6 +13,12 @@ export type PoolKey = {
   token: string
   label: string
   buckets: BucketSpec[]
+  /**
+   * Optional shared bucket group name: keys that declare the same name
+   * within one provider share one bucket array (one metered budget),
+   * while each key keeps its own token. Omit it for a private budget.
+   */
+  sharedBucket?: string
 }
 
 /** Observability hooks. The concrete metrics live in the embedding app. */

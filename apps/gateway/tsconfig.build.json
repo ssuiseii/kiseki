@@ -26,6 +26,9 @@
       ],
       "@kiseki/generic": [
         "../../packages/providers/generic/dist/index.d.ts"
+      ],
+      "@kiseki/validationcloud": [
+        "../../packages/providers/validationcloud/dist/index.d.ts"
       ]
     }
   },

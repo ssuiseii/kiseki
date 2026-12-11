@@ -25,6 +25,7 @@ import { BlockscoutProvider } from "@kiseki/blockscout"
 import { BsctraceProvider } from "@kiseki/bsctrace"
 import { DrpcProvider } from "@kiseki/drpc"
 import { GenericProvider } from "@kiseki/generic"
+import { ValidationcloudProvider } from "@kiseki/validationcloud"
 
 const PluginEntrySchema = z.object({
   package: z.string().min(1),
@@ -62,6 +63,7 @@ export const PLUGIN_COMPONENTS = {
   "@kiseki/bsctrace": BsctraceProvider,
   "@kiseki/drpc": DrpcProvider,
   "@kiseki/generic": GenericProvider,
+  "@kiseki/validationcloud": ValidationcloudProvider,
 } as const
 
 export type PluginPackageName = keyof typeof PLUGIN_COMPONENTS
@@ -91,6 +93,11 @@ export function collectTokens(config: GatewayConfig): string[] {
     const apikeys = (plugin.config as { apikeys?: unknown }).apikeys
     if (Array.isArray(apikeys)) {
       for (const token of apikeys) if (typeof token === "string") tokens.push(token)
+    } else if (typeof apikeys === "object" && apikeys !== null) {
+      // A per-chain key map: each value is one chain's token.
+      for (const token of Object.values(apikeys as Record<string, unknown>)) {
+        if (typeof token === "string") tokens.push(token)
+      }
     }
   }
   return tokens

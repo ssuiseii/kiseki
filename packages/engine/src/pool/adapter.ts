@@ -58,6 +58,7 @@ export const createPoolAdapter = (
       token: key.token,
       label: key.label,
       buckets: key.buckets,
+      ...(key.sharedBucket === undefined ? {} : { sharedBucket: key.sharedBucket }),
     })),
     url: (token) => cfg.url_template.replaceAll("{apikey}", token),
     costFor,

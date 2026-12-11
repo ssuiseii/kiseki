@@ -1,0 +1,1 @@
+{"compilerOptions":{"declaration":true,"noEmit":false,"outDir":"dist","paths":{"@kiseki/engine":["../../engine/dist/index.d.ts"]},"rootDir":"src"},"extends":"./tsconfig.json","include":["src"]}

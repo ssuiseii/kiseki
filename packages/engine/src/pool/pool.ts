@@ -41,7 +41,12 @@ export class ApikeyPool {
     )
     this.keys = options.keys.map((key) => ({
       label: key.label,
-      state: options.deps.bucketRegistry.get(options.provider, key.token, key.buckets),
+      state: options.deps.bucketRegistry.get(
+        options.provider,
+        key.token,
+        key.buckets,
+        key.sharedBucket,
+      ),
       // Fresh health per (instance, key): a diagnosis formed on this instance
       // must never leak onto another chain that shares the same token.
       health: new KeyHealthState(),
