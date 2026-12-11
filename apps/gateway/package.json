@@ -29,6 +29,7 @@
     "@kiseki/drpc": "workspace:*",
     "@kiseki/engine": "workspace:*",
     "@kiseki/generic": "workspace:*",
+    "@kiseki/validationcloud": "workspace:*",
     "cordis": "^4.0.0-rc.15",
     "hono": "^4.13.19",
     "yaml": "^2.9.1",

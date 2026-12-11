@@ -121,7 +121,7 @@ export type { ProviderRegistration, RegisteredApikey, RegisteredProvider } from 
 export type { ProviderDefaults, ProviderInstanceDefaults } from "./defaults.js"
 
 export type { Bucket, BucketSpec, CooldownReason, KeyHealth } from "./bucket.js"
-export { ApiKeyState, BucketRegistry, KeyHealthState, identityKey } from "./bucket.js"
+export { ApiKeyState, BucketRegistry, KeyHealthState, identityKey, sharedBucketKey } from "./bucket.js"
 
 export type { CapabilityCap, CapabilityErrorMatcher } from "./capsig.js"
 export {

@@ -22,6 +22,30 @@ describe("gateway loader", () => {
     expect(redacted.server.auth.keys[0]?.label).toBe("local")
   })
 
+  test("redacts tokens in a per-chain apikeys map", () => {
+    const config = {
+      server: { auth: { keys: [] } },
+      plugins: [
+        {
+          package: "@kiseki/validationcloud",
+          config: {
+            account: "team-a",
+            apikeys: { ethereum: "vc-eth-secret", bsc: "vc-bsc-secret" },
+          },
+        },
+      ],
+    } as unknown as GatewayConfig
+    const tokens = collectTokens(config)
+    expect(tokens).toEqual(["vc-eth-secret", "vc-bsc-secret"])
+    const redacted = redactTokens(config, tokens) as typeof config
+    expect(JSON.stringify(redacted)).not.toContain("secret")
+    expect(JSON.stringify(redacted)).toContain("[redacted]")
+    const apikeys = (
+      redacted.plugins[0]?.config as { apikeys: Record<string, string> }
+    ).apikeys
+    expect(apikeys).toEqual({ ethereum: "[redacted]", bsc: "[redacted]" })
+  })
+
   test("rejects an unknown plugin package at load time", async () => {
     const { writeFile, mkdtemp } = await import("node:fs/promises")
     const { tmpdir } = await import("node:os")

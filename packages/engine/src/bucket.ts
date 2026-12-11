@@ -5,7 +5,11 @@
  * and SHARED across every chain instance that references the same token.
  * Refill is continuous and lazy — computed on read, no timers.
  *
- * Only the CREDITS are shared. Health (cooldowns: misconfigured / unhealthy /
+ * Keys that declare the same shared bucket group name share ONE bucket
+ * array within a provider, even though each key keeps its own token:
+ * the group is the unit the upstream meters (one account, one limit),
+ * the token is only how a request is addressed. Only the CREDITS are
+ * shared. Health (cooldowns: misconfigured / unhealthy /
  * rate_limited) is per pool instance — see `KeyHealthState` below. A 403 on
  * one chain is evidence about that chain's instance (e.g. the key is not
  * allowed for that blockchain), not about the key everywhere: sharing the
@@ -58,6 +62,60 @@ export type KeyHealth = {
 export const identityKey = (provider: string, token: string): string =>
   `${provider.length}:${provider}:${token.length}:${token}`
 
+/**
+ * Identity key for `(provider, shared bucket group name)`.
+ *
+ * Length-prefixed for the same reason as `identityKey`: a group name
+ * containing the separator must not collide with a different
+ * `(provider, group)` split. The group name is scoped to its provider,
+ * so the same name under another provider is a different budget.
+ */
+export const sharedBucketKey = (provider: string, sharedBucket: string): string =>
+  `${provider.length}:${provider}:${sharedBucket.length}:${sharedBucket}`
+
+const makeBuckets = (specs: readonly BucketSpec[], nowMs: number): Bucket[] =>
+  specs.map((spec) => ({
+    capacity: spec.capacity,
+    refillPerSecond: spec.refill_per_second,
+    credits: spec.capacity, // restart = full bucket
+    lastRefillMs: nowMs,
+  }))
+
+/**
+ * Bring a live bucket array in line with a spec, mutating the array in
+ * place — never replacing it — so every state that holds the array sees
+ * the change at once.
+ *
+ * Same bucket count: capacity and refill are updated per bucket and
+ * credits are kept, clamped to the new capacity. A different count:
+ * the dimensions no longer line up, so the array is emptied and rebuilt
+ * from the spec at full credits.
+ *
+ * When two members of one shared group declare different specs, the
+ * latest declaration wins for the whole group: the caller syncs the
+ * shared array on every registration, so the last writer's spec is the
+ * one every member meters against.
+ */
+const syncBucketsInPlace = (
+  buckets: Bucket[],
+  specs: readonly BucketSpec[],
+  nowMs: number,
+): void => {
+  if (buckets.length !== specs.length) {
+    buckets.length = 0
+    buckets.push(...makeBuckets(specs, nowMs))
+    return
+  }
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!
+    const bucket = buckets[i]!
+    refillInto(bucket, nowMs)
+    bucket.capacity = spec.capacity
+    bucket.refillPerSecond = spec.refill_per_second
+    if (bucket.credits > bucket.capacity) bucket.credits = bucket.capacity
+  }
+}
+
 const refillInto = (bucket: Bucket, nowMs: number): void => {
   if (nowMs <= bucket.lastRefillMs) return
   const elapsedSeconds = (nowMs - bucket.lastRefillMs) / 1000
@@ -72,21 +130,28 @@ const refillInto = (bucket: Bucket, nowMs: number): void => {
  * One apikey's live quota state. Shared by every chain instance that
  * references the identity, so `deduct` is visible everywhere at once.
  * Credits only — health lives per pool instance (`KeyHealthState`).
+ *
+ * The `buckets` array itself may be shared with other states of the same
+ * group: each state keeps its own token, but all states of a group hold
+ * the same array reference, so a deduction through one state is visible
+ * through the others. Pass a shared array to share it; omit it for a
+ * private array built from `specs`.
  */
 export class ApiKeyState {
   readonly provider: string
   readonly token: string
   readonly buckets: Bucket[]
 
-  constructor(provider: string, token: string, specs: readonly BucketSpec[], nowMs: number) {
+  constructor(
+    provider: string,
+    token: string,
+    specs: readonly BucketSpec[],
+    nowMs: number,
+    buckets?: Bucket[],
+  ) {
     this.provider = provider
     this.token = token
-    this.buckets = specs.map((spec) => ({
-      capacity: spec.capacity,
-      refillPerSecond: spec.refill_per_second,
-      credits: spec.capacity, // restart = full bucket
-      lastRefillMs: nowMs,
-    }))
+    this.buckets = buckets ?? makeBuckets(specs, nowMs)
   }
 
   /** Current credits of every bucket, refilled lazily up to `nowMs`. */
@@ -285,9 +350,20 @@ export class KeyHealthState {
 /**
  * Identity-keyed store of `ApiKeyState`. One object per `(provider, token)` for
  * the whole process.
+ *
+ * The registry owns two maps. `states` is keyed by `(provider, token)`:
+ * every state stores its own token, because the pool builds the request
+ * URL and headers from `state.token` — sharing one state across
+ * different tokens would send one chain's request with another chain's
+ * token. `sharedBuckets` is keyed by `(provider, shared bucket group
+ * name)`: all states of one group hold the same `Bucket[]` array, so
+ * only the credits are shared.
  */
 export class BucketRegistry {
   private readonly states = new Map<string, ApiKeyState>()
+  private readonly sharedBuckets = new Map<string, Bucket[]>()
+  /** Group name each identity registered with; `undefined` = no group. */
+  private readonly groups = new Map<string, string | undefined>()
   private readonly now: () => number
 
   constructor(now: () => number = () => Date.now()) {
@@ -300,39 +376,56 @@ export class BucketRegistry {
    * On config reload the same identity keeps its credits. If the
    * bucket spec changed, capacity/refill are updated in place and credits are
    * clamped to the new capacity; if the NUMBER of buckets changed, buckets are
-   * rebuilt (credits reset to capacity) because the dimensions no longer line up.
-   * Health is not kept here at all (per pool instance), so a reload — which
-   * creates new pools — starts healthy by construction.
+   * rebuilt in place (credits reset to capacity) because the dimensions no
+   * longer line up — the array reference never changes, so no state is left
+   * deducting from a stale array. Health is not kept here at all (per pool
+   * instance), so a reload — which creates new pools — starts healthy by
+   * construction.
+   *
+   * A token may only ever belong to one group: registering it under a
+   * different group name — or moving it between a group and no group —
+   * throws, naming the provider and both group names but never the token
+   * value. A group name under a different provider is a different group.
    */
   get(
     provider: string,
     token: string,
     specs: readonly BucketSpec[],
+    sharedBucket?: string,
   ): ApiKeyState {
     const key = identityKey(provider, token)
     const existing = this.states.get(key)
-    if (existing === undefined) {
+    if (existing !== undefined) {
+      const registeredGroup = this.groups.get(key)
+      if (registeredGroup !== sharedBucket) {
+        throw new Error(
+          `bucket registry: provider "${provider}" already registered in ${describeGroup(registeredGroup)} but was requested in ${describeGroup(sharedBucket)}`,
+        )
+      }
+      syncBucketsInPlace(existing.buckets, specs, this.now())
+      return existing
+    }
+
+    if (sharedBucket === undefined) {
       const created = new ApiKeyState(provider, token, specs, this.now())
       this.states.set(key, created)
+      this.groups.set(key, undefined)
       return created
     }
 
-    if (existing.buckets.length !== specs.length) {
-      const rebuilt = new ApiKeyState(provider, token, specs, this.now())
-      this.states.set(key, rebuilt)
-      return rebuilt
+    const groupKey = sharedBucketKey(provider, sharedBucket)
+    let shared = this.sharedBuckets.get(groupKey)
+    if (shared === undefined) {
+      shared = makeBuckets(specs, this.now())
+      this.sharedBuckets.set(groupKey, shared)
+    } else {
+      // Last declaration wins for the whole group.
+      syncBucketsInPlace(shared, specs, this.now())
     }
-
-    const nowMs = this.now()
-    for (let i = 0; i < specs.length; i += 1) {
-      const spec = specs[i]!
-      const bucket = existing.buckets[i]!
-      refillInto(bucket, nowMs)
-      bucket.capacity = spec.capacity
-      bucket.refillPerSecond = spec.refill_per_second
-      if (bucket.credits > bucket.capacity) bucket.credits = bucket.capacity
-    }
-    return existing
+    const created = new ApiKeyState(provider, token, specs, this.now(), shared)
+    this.states.set(key, created)
+    this.groups.set(key, sharedBucket)
+    return created
   }
 
   /**
@@ -346,15 +439,29 @@ export class BucketRegistry {
 
   /**
    * Drop identities no longer referenced by the config: an apikey removed
-   * from the config has its buckets discarded.
+   * from the config has its buckets discarded. A shared array is dropped
+   * only when its whole group is gone: as long as one member of the group
+   * survives, the array — and its remaining credits — survive with it.
    */
   retain(identities: Iterable<{ provider: string; token: string }>): void {
     const keep = new Set<string>()
     for (const identity of identities) {
       keep.add(identityKey(identity.provider, identity.token))
     }
+    const survivingGroups = new Set<string>()
+    for (const [key, state] of this.states) {
+      if (!keep.has(key)) continue
+      const group = this.groups.get(key)
+      if (group !== undefined) survivingGroups.add(sharedBucketKey(state.provider, group))
+    }
     for (const key of [...this.states.keys()]) {
-      if (!keep.has(key)) this.states.delete(key)
+      if (!keep.has(key)) {
+        this.states.delete(key)
+        this.groups.delete(key)
+      }
+    }
+    for (const groupKey of [...this.sharedBuckets.keys()]) {
+      if (!survivingGroups.has(groupKey)) this.sharedBuckets.delete(groupKey)
     }
   }
 
@@ -367,3 +474,7 @@ export class BucketRegistry {
     return this.states.size
   }
 }
+
+/** How a group name reads in an error: quoted when named, plain when absent. */
+const describeGroup = (group: string | undefined): string =>
+  group === undefined ? "no shared bucket group" : `shared bucket group "${group}"`

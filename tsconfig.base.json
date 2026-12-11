@@ -26,7 +26,8 @@
       "@kiseki/blockscout": ["./packages/providers/blockscout/src/index.ts"],
       "@kiseki/bsctrace": ["./packages/providers/bsctrace/src/index.ts"],
       "@kiseki/drpc": ["./packages/providers/drpc/src/index.ts"],
-      "@kiseki/generic": ["./packages/providers/generic/src/index.ts"]
+      "@kiseki/generic": ["./packages/providers/generic/src/index.ts"],
+      "@kiseki/validationcloud": ["./packages/providers/validationcloud/src/index.ts"]
     }
   }
 }
