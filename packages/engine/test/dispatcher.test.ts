@@ -550,3 +550,66 @@ describe("dispatchGetLogs", () => {
     expect(slow.calls).toHaveLength(0)
   })
 })
+
+describe("dispatchGetLogs toBlock clamping to head", () => {
+  // The range is pinned to the known head in pre-flight, before any
+  // planning, so every upstream sees the same range. A fixed head of
+  // 20 keeps the numbers small; the mock returns one log per block.
+  const runClamp = async (fromBlock: number, toBlock: number, head?: number) => {
+    const { adapter, calls } = makeAdapter("ankr", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      fromBlock,
+      toBlock,
+      ...(head === undefined ? {} : { head }),
+      candidates: [candidate("ankr", adapter, ankrProfile)],
+      concurrency: 4,
+    })
+    return { result, calls }
+  }
+
+  test("a toBlock past the head is clamped to the head", async () => {
+    const { result, calls } = await runClamp(0, 100, 20)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(21)
+    expect(chunkRanges(calls)).toEqual([[0, 20]])
+  })
+
+  test("a toBlock equal to the head is left alone", async () => {
+    const { result, calls } = await runClamp(0, 20, 20)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(21)
+    expect(chunkRanges(calls)).toEqual([[0, 20]])
+  })
+
+  test("a toBlock below the head is left alone", async () => {
+    const { result, calls } = await runClamp(0, 10, 20)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(11)
+    expect(chunkRanges(calls)).toEqual([[0, 10]])
+  })
+
+  test("a fromBlock past the head fails -32602 with no upstream call", async () => {
+    const { result, calls } = await runClamp(100, 100, 20)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(-32602)
+    expect(result.error.data).toEqual({ fromBlock: 100, toBlock: 20 })
+    expect(calls).toHaveLength(0)
+  })
+
+  test("an unknown head leaves the range untouched", async () => {
+    const { result, calls } = await runClamp(0, 40)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(41)
+    expect(chunkRanges(calls)).toEqual([[0, 40]])
+  })
+})

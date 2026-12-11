@@ -249,6 +249,11 @@ async function handleGetLogs(
   const head = headResult.head
   if (fromBlock === "latest") fromBlock = head
   if (toBlock === "latest") toBlock = head
+  // A toBlock past the head is pinned to the head by the dispatcher
+  // pre-flight, which already receives this head — the gateway does
+  // not normalize the range itself, so there is exactly one place
+  // that does. A fromBlock past the head still fails below, because
+  // after that pinning fromBlock is past toBlock.
   if (fromBlock > toBlock) {
     return jsonRpcError(id, -32602, "invalid params", {
       chain,
