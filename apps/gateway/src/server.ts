@@ -28,11 +28,14 @@
 import { createHash } from "node:crypto"
 import { Hono } from "hono"
 import {
+  capabilityCovers,
+  DEFAULT_UNMEASURED_DEPTH,
   dispatchGetLogs,
   isDepthEligible,
   type ChunkCandidate,
   type JsonRpcId,
   type KisekiEngine,
+  type ProviderAdapter,
 } from "@kiseki/engine"
 import type { GatewayConfig } from "./config.js"
 
@@ -116,17 +119,44 @@ function parseBlockTag(value: unknown): { ok: true; block: number | "latest" } |
 }
 
 /**
+ * State methods whose block parameter makes the request historical,
+ * and the parameter's index: a request for an old block needs archive
+ * depth from the provider, judged from the chain head. A `latest`
+ * block (or a missing one, which defaults to latest) needs no depth.
+ * Tags that name a state rather than a number (`safe`, `finalized`,
+ * `pending`) do not parse as a block and are treated as latest here.
+ */
+const STATE_BLOCK_PARAM: Readonly<Record<string, number>> = {
+  eth_getBalance: 1,
+  eth_getCode: 1,
+  eth_getTransactionCount: 1,
+  eth_getStorageAt: 2,
+  eth_call: 1,
+  eth_getBlockByNumber: 0,
+}
+
+/**
  * Candidates for `eth_getLogs` on a chain, filtered by method coverage
  * (minus exclusions) and by archive depth: a provider serves this
  * range only when `head - fromBlock <= logsDepth`. With `head === null`
  * (head unknown, e.g. while fetching it) depth cannot be judged and
  * every method-covering provider is a candidate.
+ *
+ * Runtime capability notes are applied too, unless `applyNotes` is
+ * false: an instance already proven unable to serve `eth_getLogs`, or
+ * proven unable to serve history when this range is historical, is
+ * skipped instead of re-learning the mismatch. The static pre-flight
+ * check and the head fetch pass false — the pre-flight answers a
+ * static question (is the method covered at all), and the head fetch
+ * asks for `eth_blockNumber`, which an `eth_getLogs` note says
+ * nothing about.
  */
 function buildCandidates(
   engine: KisekiEngine,
   chain: string,
   head: number | null,
   fromBlock: number,
+  applyNotes = true,
 ): ChunkCandidate[] {
   const candidates: ChunkCandidate[] = []
   for (const provider of engine.registry.forChain(chain)) {
@@ -134,6 +164,16 @@ function buildCandidates(
     if (adapter === undefined) continue
     const capability = adapter.capability()
     if (!matchesMethod(capability.methods, "eth_getLogs", capability.excludedMethods ?? [])) continue
+    if (applyNotes) {
+      if (engine.notes.hasMethodNote(provider.name, "eth_getLogs")) continue
+      if (
+        head !== null &&
+        head - fromBlock > DEFAULT_UNMEASURED_DEPTH &&
+        engine.notes.isArchiveDisabled(provider.name)
+      ) {
+        continue
+      }
+    }
     const profile = engine.registry.limitProfileFor(provider.name, "eth_getLogs") ?? null
     const depth = profile?.logsDepth ?? capability.logsDepth
     if (!isDepthEligible(depth, head, fromBlock)) continue
@@ -153,8 +193,14 @@ async function fetchHeadBlock(
     return { ok: true, head: cached.head }
   }
   // Head itself is recent by definition: depth cannot disqualify a
-  // provider from answering eth_blockNumber, so pass head null.
-  const candidates = buildCandidates(engine, chain, null, 0)
+  // provider from answering eth_blockNumber, so pass head null — and
+  // pass notes off, because an eth_getLogs note says nothing about
+  // eth_blockNumber. Providers proven unable to serve eth_blockNumber
+  // itself are still skipped: asking them again would only re-learn
+  // the mismatch.
+  const candidates = buildCandidates(engine, chain, null, 0, false).filter(
+    (candidate) => !engine.notes.hasMethodNote(candidate.name, "eth_blockNumber"),
+  )
   for (const candidate of candidates) {
     if (candidate.adapter.weight() <= 0) continue
     const outcome = await candidate.adapter.attempt(
@@ -233,7 +279,10 @@ async function handleGetLogs(
   // Depth is ignored here (head null) — a provider that covers the
   // method but whose depth does not reach fromBlock is a different
   // failure, handled by the dispatcher (-32006), not this check.
-  if (buildCandidates(engine, chain, null, 0).length === 0) {
+  // Notes are ignored here too: this answers the static question of
+  // whether the method is covered at all, and a runtime note does not
+  // change what is configured.
+  if (buildCandidates(engine, chain, null, 0, false).length === 0) {
     return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
       chain,
       method: "eth_getLogs",
@@ -249,11 +298,12 @@ async function handleGetLogs(
   const head = headResult.head
   if (fromBlock === "latest") fromBlock = head
   if (toBlock === "latest") toBlock = head
-  // A toBlock past the head is pinned to the head by the dispatcher
-  // pre-flight, which already receives this head — the gateway does
-  // not normalize the range itself, so there is exactly one place
-  // that does. A fromBlock past the head still fails below, because
-  // after that pinning fromBlock is past toBlock.
+  // A toBlock past the head is pinned to the head here, before the
+  // range check, so the check judges the range that will actually be
+  // served: a fromBlock past the head fails here, with this error,
+  // instead of reaching the dispatcher with a negative range. The
+  // dispatcher pins again for its direct callers.
+  if (toBlock > head) toBlock = head
   if (fromBlock > toBlock) {
     return jsonRpcError(id, -32602, "invalid params", {
       chain,
@@ -324,25 +374,106 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
       const handled = await handleGetLogs(engine, chain, id, params, headCache)
       if (handled !== null) return handled
     }
-    const providers = engine.registry.forChain(chain)
-    const adapter = providers
-      .map((provider) => engine.adapter(provider.name))
-      .find((candidate) => {
-        if (candidate === undefined) return false
-        const capability = candidate.capability()
-        return matchesMethod(capability.methods, method, capability.excludedMethods ?? [])
-      })
-    if (adapter === undefined) {
+    // Single-attempt path. Providers are selected in two steps so a
+    // historical state read gets the same depth enforcement as the
+    // chunked path: method coverage alone is not enough, because a
+    // provider that claims a method but whose archive depth does not
+    // reach the requested block would only fail after the call — the
+    // pool would classify its prune error as a capability mismatch
+    // and answer -32006, having already spent the upstream call.
+    // Depth is judged here, before any call for the requested method,
+    // from the chain head (one eth_blockNumber, cached 2s per chain).
+    const covering: { name: string; adapter: ProviderAdapter }[] = []
+    for (const provider of engine.registry.forChain(chain)) {
+      const candidate = engine.adapter(provider.name)
+      if (candidate === undefined) continue
+      const capability = candidate.capability()
+      if (!matchesMethod(capability.methods, method, capability.excludedMethods ?? [])) continue
+      covering.push({ name: provider.name, adapter: candidate })
+    }
+    if (covering.length === 0) {
       return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
         chain,
         method,
         cap: "method",
       })
     }
+    // A block parameter turns a state read into a historical one.
+    // Anything that is not a number or `earliest` — `latest`, a
+    // missing parameter, an unparsable tag — needs no depth and takes
+    // the selection below as-is.
+    const blockIndex = STATE_BLOCK_PARAM[method]
+    let historicalBlock: number | null = null
+    if (blockIndex !== undefined) {
+      const parsed = parseBlockTag(params[blockIndex])
+      if (parsed.ok && parsed.block !== "latest") historicalBlock = parsed.block
+    }
+    // Runtime capability notes: skip an instance already proven
+    // unable to serve this method, or proven unable to serve history
+    // when this request is historical.
+    let eligible = covering.filter(
+      ({ name }) =>
+        !engine.notes.hasMethodNote(name, method) &&
+        !(historicalBlock !== null && engine.notes.isArchiveDisabled(name)),
+    )
+    let head: number | null = null
+    if (historicalBlock !== null) {
+      if (eligible.length === 0) {
+        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+      }
+      const headResult = await fetchHeadBlock(engine, chain, id, headCache)
+      if (!headResult.ok) return headResult.response
+      head = headResult.head
+      // The depth that applies is the method's declared profile when
+      // the provider declares one, else the instance's state depth —
+      // the same precedence the chunked path uses for logs depth.
+      const depthEligible = eligible.filter(({ name, adapter }) => {
+        const capability = adapter.capability()
+        const profile = engine.registry.limitProfileFor(name, method)
+        return capabilityCovers(
+          {
+            methods: capability.methods,
+            excludedMethods: capability.excludedMethods,
+            logsDepth: capability.logsDepth,
+            stateDepth: profile?.stateDepth ?? capability.stateDepth,
+          },
+          [method],
+          { head, fromBlock: historicalBlock, kind: "state" },
+        )
+      })
+      if (depthEligible.length === 0) {
+        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", {
+          chain,
+          method,
+          cap: "archive",
+        })
+      }
+      eligible = depthEligible
+    }
+    const selected = eligible[0]
+    if (selected === undefined) {
+      return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+    }
+    const adapter = selected.adapter
     const outcome = await adapter.attempt(
       {
         chain,
-        items: [{ originalIndex: 0, id, method, params, historical: false }],
+        items: [
+          {
+            originalIndex: 0,
+            id,
+            method,
+            params,
+            // The pool's capability classifier only maps a missing
+            // block to an archive mismatch for historical items, so a
+            // historical read must say so — a request at the head is
+            // not historical, whatever its block parameter says.
+            historical:
+              historicalBlock !== null &&
+              head !== null &&
+              head - historicalBlock > DEFAULT_UNMEASURED_DEPTH,
+          },
+        ],
         needsArchive: false,
         idempotency: method === "eth_sendRawTransaction" ? "NON_IDEMPOTENT" : "READ",
         timeoutMs: 10_000,

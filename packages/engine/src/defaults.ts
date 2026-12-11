@@ -53,8 +53,8 @@ export type ProviderInstanceDefaults = {
   /**
    * When true, this instance does not use the provider's apikeys at all: it
    * uses the synthetic public key (`token: "public"`, label `public`) with
-   * the buckets above as a safety valve. Only the Blockscout public
-   * per-instance host uses this today.
+   * the buckets above as a safety valve. The Blockscout public
+   * per-instance host and the BSCTrace instances use this today.
    */
   publicKey?: boolean
 }

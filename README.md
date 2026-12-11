@@ -230,13 +230,19 @@ By default, the gateway listens on `127.0.0.1:8181`.
 ### CLI options
 
 ```sh
-pnpm run start -- --config kiseki.yaml --port 8181 --host 127.0.0.1
+pnpm run start --config /home/horikita/kiseki/kiseki.yaml --port 8181 --host 127.0.0.1
 ```
+
+Do not put a literal `--` separator before the flags: the CLI
+rejects it as an unknown argument. The config path must be
+absolute (or `../../kiseki.yaml` from the repo root): `pnpm
+--filter` runs with `apps/gateway` as the working directory, so a
+relative `kiseki.yaml` fails with `ENOENT`.
 
 Expand the configuration with tokens redacted:
 
 ```sh
-pnpm run start -- --expand
+pnpm run start --expand
 ```
 
 The `--watch` option enables live plugin reloading. It requires Node.js `--expose-internals`, which is already enabled by the `dev` and `start` scripts.

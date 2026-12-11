@@ -8,22 +8,28 @@
  * engine code change. If you are about to write `if (provider === ...)`
  * in this package, stop: the profile is the place for that fact.
  *
- * Measured values only (24 Nov 2026). Anything unmeasured
- * is `null` (unknown), never an invented number:
+ * Measured values only (24 Nov 2026, re-measured 12 Dec 2026).
+ * Anything unmeasured is `null` (unknown), never an invented number:
  *
  *  - Alchemy `eth_getLogs`: max 10 blocks inclusive (TERUKUR), no observed
- *    result cap (9,638 logs seen in one call). Limit error, verbatim:
+ *    result cap (9,638 logs seen in one call; later 20,247 in one call).
+ *    Limit error, verbatim:
  *    `-32600 "Under the Free tier plan, you can make eth_getLogs requests
  *    with up to a 10 block range. ... Upgrade to PAYG for expanded block
  *    range."`
  *  - Ankr `eth_getLogs`: max 10,000 results (TERUKUR), verbatim:
  *    `-32200 "query exceeds max results 10000, retry with the range
- *    26464256-26464264"`. Its second, block-range limit is INCONSISTENT
- *    (`-32062 "Block range is too large"`: 7,000 blocks failed at one
- *    start, 10,000 passed at an older start), so `maxBlockRange` is `null`
- *    and `unknownRangeLimit` is true — the planner caps density-derived
- *    chunks at a conservative bound (1,000 blocks,
- *    which passed on all chains) instead of trusting any threshold.
+ *    26464256-26464264"`. The code once read as a second, block-range
+ *    limit (`-32062 "Block range is too large"`, 7,000 blocks failing at
+ *    one start while 10,000 passed at an older start) was re-measured
+ *    12 Dec 2026 and proved to be an overshoot signal instead: it only
+ *    appears when `toBlock` is past the head, never for a below-head
+ *    range up to 100,000 blocks. It is therefore NOT a limit error
+ *    anywhere in this table — a provider that sees it fails the item
+ *    fast instead of splitting. No block-range limit is known below
+ *    100,000 blocks, so the planner caps density-derived chunks at a
+ *    conservative bound (1,000 blocks, which passed on all chains)
+ *    instead of trusting any threshold.
  */
 
 import type { JsonRpcError } from "./types/jsonrpc.js"
@@ -91,8 +97,10 @@ export type MethodLimitProfile = {
   stateDepth: ArchiveDepth
   /**
    * True when the provider is known to have a block-range limit whose
-   * threshold is NOT consistent (Ankr `-32062`): the planner must cap
-   * density-derived chunks conservatively instead of trusting a number.
+   * threshold is NOT consistent, or no range limit has been measured at
+   * all up to the tested width (Ankr: none found below 100,000 blocks):
+   * the planner must cap density-derived chunks conservatively instead
+   * of trusting a number.
    */
   unknownRangeLimit?: boolean
   /** Provider-specific matcher for its limit errors, if any. */
@@ -105,12 +113,15 @@ export type MethodLimitProfile = {
  * measurement — never a guessed message:
  *
  *  - `-32200` "query exceeds max results 10000, ..." → `result_count`
- *  - `-32062` "Block range is too large" → `block_range`
  *  - `-32600` "... up to a <n> block range ..." → `block_range`
+ *
+ * `-32062 "Block range is too large"` is deliberately absent: it was
+ * once read as a range limit, but re-measurement proved it only fires
+ * when `toBlock` is past the head, so splitting on it would retry a
+ * request that can never succeed.
  */
 export const matchGenericLimitError: LimitErrorMatcher = (error) => {
   if (error.code === -32200) return "result_count"
-  if (error.code === -32062) return "block_range"
   if (
     error.code === -32600 &&
     /up to a \d+ block range/i.test(error.message)

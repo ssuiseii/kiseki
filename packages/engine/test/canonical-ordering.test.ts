@@ -10,9 +10,14 @@ import {
   canonicalAddress,
   canonicalHexQuantity,
   canonicalValueRaw,
+  parseCanonicalResult,
   sortCanonicalNewestFirst,
   tokenAmountFromRaw,
 } from "../src/canonical/namespace.js"
+
+const ADDRESS = "0x0000000000000000000000000000000000000001"
+const HASH = "0x0000000000000000000000000000000000000000000000000000000000000001"
+const AMOUNT = { value: "1", valueRaw: "0x1" }
 
 describe("sortCanonicalNewestFirst", () => {
   test("sorts by blockNumber descending", () => {
@@ -108,5 +113,65 @@ describe("canonical formatting", () => {
     )
     expect(amount.value).toBe("66000000000000000000")
     expect(amount.valueRaw).toBe("0x393ef1a5127c80000")
+  })
+})
+
+describe("canonical transactions carry no nonce", () => {
+  // One upstream cannot supply a nonce at all, so the field is dropped
+  // from the shape entirely: the same transaction must look identical
+  // whichever provider served it. A result that still carries one is
+  // rejected by the strict shape instead of passing through.
+  const transaction = {
+    hash: HASH,
+    blockNumber: "0x1",
+    from: ADDRESS,
+    to: ADDRESS,
+    value: AMOUNT,
+  }
+  const transactionDetail = {
+    ...transaction,
+    status: "ok",
+    result: "success",
+    revertReason: null,
+    tokenTransfers: [],
+  }
+
+  test("a transaction list with a nonce is rejected", () => {
+    expect(
+      parseCanonicalResult("kiseki_getTransactionsByAddress", {
+        chain: "ethereum",
+        transactions: [{ ...transaction, nonce: "0x0" }],
+        nextPage: null,
+      }),
+    ).toBeUndefined()
+  })
+
+  test("a transaction list without a nonce parses", () => {
+    const parsed = parseCanonicalResult("kiseki_getTransactionsByAddress", {
+      chain: "ethereum",
+      transactions: [transaction],
+      nextPage: null,
+    })
+    expect(parsed).toBeDefined()
+    expect(parsed?.transactions).toHaveLength(1)
+    expect(parsed?.transactions[0]).not.toHaveProperty("nonce")
+  })
+
+  test("a transaction detail with a nonce is rejected", () => {
+    expect(
+      parseCanonicalResult("kiseki_getTransactionByHash", {
+        chain: "ethereum",
+        transaction: { ...transactionDetail, nonce: "0x0" },
+      }),
+    ).toBeUndefined()
+  })
+
+  test("a transaction detail without a nonce parses", () => {
+    const parsed = parseCanonicalResult("kiseki_getTransactionByHash", {
+      chain: "ethereum",
+      transaction: transactionDetail,
+    })
+    expect(parsed).toBeDefined()
+    expect(parsed?.transaction).not.toHaveProperty("nonce")
   })
 })

@@ -56,9 +56,9 @@ import type { Logger } from "./types/logger.js"
 import { silentLogger } from "./types/logger.js"
 import type { ProviderAdapter } from "./adapter.js"
 import { isDepthEligible, limitKindFor, type MethodLimitProfile } from "./limits.js"
-import { planGetLogs, type LogChunk } from "./planner.js"
+import { chunkWidthFor, planGetLogs, MAX_CHUNK_BLOCKS, type LogChunk } from "./planner.js"
 import { DensityHistory, filterFingerprint } from "./density.js"
-import { LatencyTracker } from "./latency.js"
+import { LatencyTracker, SLOW_LATENCY_MULTIPLE } from "./latency.js"
 import { mergeLogsChecked } from "./merger.js"
 
 /** One candidate for a chunk: a live adapter plus its declared profile. */
@@ -127,6 +127,19 @@ export type DispatchGetLogsResult =
 const DEFAULT_TIMEOUT_MS = 30_000
 const DEFAULT_CONCURRENCY = 4
 const DEFAULT_MAX_CALLS = 100
+/**
+ * Planned-call target for the initial plan: 80 of the 100-call hard
+ * budget, leaving the 20 calls above the target in reserve for
+ * limit-splits, retries, and 429 failover. The target bounds the
+ * widest filtered range one provider can serve alone: a 10-block chunk
+ * (a declared 10-block range cap, or an unmeasured provider's 10-block
+ * cold start) covers 80 × 10 = 800 blocks, cold start included — the
+ * probe covers 10 of them and 79 chunks cover the other 790. A
+ * 101-block chunk (a declared 101-block range cap) covers 80 × 101 =
+ * 8,080 blocks warm and consumes the whole target, so any split past
+ * that draws on the 20-call reserve above it; cold start covers 8,079
+ * (a 100-block probe plus 79 chunks of 101).
+ */
 const DEFAULT_PLANNED_CALLS_TARGET = 80
 const DEFAULT_MAX_LOGS = 100_000
 const DEFAULT_MAX_WAIT_MS = 30_000
@@ -169,19 +182,11 @@ const effectiveChunkWidth = (
   candidate: ChunkCandidate,
   density: number | undefined,
 ): number => {
-  const profile = candidate.profile
-  if (profile?.maxBlockRange !== null && profile?.maxBlockRange !== undefined) {
-    return profile.maxBlockRange
-  }
-  if (
-    profile?.maxResults !== null &&
-    profile?.maxResults !== undefined &&
-    density !== undefined &&
-    density > 0
-  ) {
-    return Math.max(1, Math.floor((profile.maxResults * 0.7) / density))
-  }
-  return 10
+  // The planner's own sizing, so tiering and probe picks never judge a
+  // candidate wider than any chunk the planner would actually emit:
+  // the 1,000-block hard cap (and the 1,000-block cap for an
+  // inconsistent range limit) apply here exactly as in planning.
+  return chunkWidthFor(candidate.profile, density)
 }
 
 export async function dispatchGetLogs(
@@ -304,11 +309,26 @@ export async function dispatchGetLogs(
       candidate,
       latency: latencyTracker.score({ chain, provider: candidate.name, method: "eth_getLogs" }),
     }))
+    // "Slow" is judged against the best measured latency for this
+    // chain and method: a provider slower than that multiple has
+    // proven itself slow. An unmeasured provider has proven nothing,
+    // so it sorts exactly at the slow boundary — after every provider
+    // proven fast, before every provider proven slow — giving a new
+    // provider the chance to prove itself without jumping ahead of a
+    // provider already known to be fast. The best is read from the
+    // tracker for the whole chain and method, not just from the
+    // candidates still in this list: on a failover pick the fast
+    // provider that just failed is out of the list, and judging the
+    // unknown against the remaining slowest provider instead would
+    // sort it behind a provider already proven slow. With no measured
+    // latency at all, every candidate is unknown and the
+    // weight/readiness tie-breaks below decide, as before.
+    const bestKnown = latencyTracker.bestScore(chain, "eth_getLogs")
+    const unknownLatency =
+      bestKnown === undefined ? Number.POSITIVE_INFINITY : bestKnown * SLOW_LATENCY_MULTIPLE
     scored.sort((a, b) => {
-      // Unknown latency sorts as neutral: after known-fast, before
-      // known-slow, then by credit weight, then by readiness.
-      const aLatency = a.latency ?? Number.POSITIVE_INFINITY
-      const bLatency = b.latency ?? Number.POSITIVE_INFINITY
+      const aLatency = a.latency ?? unknownLatency
+      const bLatency = b.latency ?? unknownLatency
       if (aLatency !== bLatency) return aLatency - bLatency
       const weightDiff = b.candidate.adapter.weight() - a.candidate.adapter.weight()
       if (weightDiff !== 0) return weightDiff
@@ -463,6 +483,44 @@ export async function dispatchGetLogs(
    * Returns false when the request must stop (failure already set).
    */
   const runPreflight = async (): Promise<boolean> => {
+    // Planned-call budget, checked before any upstream call (the cold
+    // probe included): when even the widest eligible candidate needs
+    // more calls than the planned target allows, the range cannot be
+    // served within budget however the chunks are sized. Widths are
+    // optimistic where density is unknown — a result-capped provider
+    // with no density history may still prove wide enough once the
+    // probe measures it — so this rejects only provably unservable
+    // ranges; the per-chunk planning below still enforces the budget
+    // against the provider actually picked.
+    const budget = Math.min(maxCalls, plannedCallsTarget)
+    const budgetSizing = densityHistory.sizingDensity(fingerprint) ?? density()
+    const budgetEligible = eligible(new Set())
+    if (budgetEligible.length > 0) {
+      const widest = Math.max(
+        ...budgetEligible.map((candidate) =>
+          chunkWidthFor(candidate.profile, budgetSizing, MAX_CHUNK_BLOCKS),
+        ),
+      )
+      const callsNeeded = Math.ceil(rangeBlocks / Math.max(1, widest))
+      if (callsNeeded > budget) {
+        fail({
+          ok: false,
+          error: {
+            code: -32602,
+            message: "eth_getLogs range exceeds the Kiseki ceiling",
+            data: {
+              reason: "call_budget_exceeded",
+              callsNeeded,
+              plannedCallsTarget,
+              maxCalls,
+              maxBlocks,
+              maxLogs,
+            },
+          },
+        })
+        return false
+      }
+    }
     const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
     if (sizing !== undefined) {
       const estimatedLogs = rangeBlocks * sizing
@@ -492,13 +550,39 @@ export async function dispatchGetLogs(
     if (rangeBlocks <= 1) return true
     const tried = new Set<string>()
     let probeBlocks = Math.min(100, rangeBlocks)
+    // The chain's unfiltered density, when an earlier unfiltered
+    // request measured it: a filtered probe can only be sparser, so
+    // sizing the probe from the unfiltered figure keeps it inside a
+    // result-capped provider's cap on a dense chain instead of
+    // failing the probe deterministically and wasting the call. The
+    // density narrowing only applies to result-capped providers; a
+    // declared range cap narrows the probe directly below.
+    const unfilteredDensity = densityHistory.sizingDensity(filterFingerprint(chain, {}))
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const candidate = pickWidestReady(tried)
       if (candidate === undefined) return true
       tried.add(candidate.name)
+      const profile = candidate.profile
+      const resultCapped =
+        (profile?.maxBlockRange === null || profile?.maxBlockRange === undefined) &&
+        profile?.maxResults !== null &&
+        profile?.maxResults !== undefined
+      // A declared range cap binds the probe too: sending a 100-block
+      // probe to a provider that only serves 10 burns calls on a
+      // rejection the profile already predicts, and the halve-and-retry
+      // below never re-tries the same candidate, so the calls are lost
+      // with no density learned. A range-capped provider is therefore
+      // probed with one chunk it can actually serve.
+      const probeWidth = Math.min(
+        probeBlocks,
+        resultCapped && unfilteredDensity !== undefined
+          ? chunkWidthFor(profile, unfilteredDensity)
+          : Number.POSITIVE_INFINITY,
+        profile?.maxBlockRange ?? Number.POSITIVE_INFINITY,
+      )
       const probe: LogChunk = {
         fromBlock,
-        toBlock: Math.min(toBlock, fromBlock + probeBlocks - 1),
+        toBlock: Math.min(toBlock, fromBlock + probeWidth - 1),
       }
       if (callsUsed >= maxCalls) return true
       callsUsed += 1

@@ -7,9 +7,10 @@
  */
 
 import { describe, expect, test } from "vitest"
-import { CanonicalDomainError } from "@kiseki/engine"
+import { CanonicalDomainError, limitKindFor, type JsonRpcError } from "@kiseki/engine"
 import { checkTranslation, checkTranslationRejects } from "@kiseki/testkit"
 import { defaults } from "../src/defaults.js"
+import { matchAnkrCapability } from "../src/errors.js"
 import { ankrLimits } from "../src/limits.js"
 import {
   ANKR_CHAIN_ALIASES,
@@ -419,17 +420,34 @@ describe("Ankr defaults", () => {
     }
   })
 
-  test("node archive depths: full for ethereum/base/bsc/polygon, 100k for arbitrum, null for optimism (measured 2026-12-10)", () => {
+  test("node archive depths: full for ethereum/base/bsc/polygon, logs to genesis + state 500M for arbitrum, null for optimism (re-measured 2026-12-12)", () => {
     for (const chain of ["ethereum", "base", "bsc", "polygon"] as const) {
       expect(defaults.chains[chain]![1]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
       expect(defaults.chains[chain]![1]!.stateDepth).toBe(Number.POSITIVE_INFINITY)
     }
-    // Arbitrum: state measured to head-100k; logs assumed the same.
-    expect(defaults.chains["arbitrum"]![1]!.logsDepth).toBe(100_000)
-    expect(defaults.chains["arbitrum"]![1]!.stateDepth).toBe(100_000)
+    // Arbitrum: logs measured to genesis (blocks 1-9, 10M, 20M, 30M
+    // answered); state about 500M blocks back (blocks 1/10M/20M fail,
+    // 30M answers).
+    expect(defaults.chains["arbitrum"]![1]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(defaults.chains["arbitrum"]![1]!.stateDepth).toBe(500_000_000)
     // Optimism: unmeasured — null depths, never route history here.
     expect(defaults.chains["optimism"]![1]!.logsDepth).toBeNull()
     expect(defaults.chains["optimism"]![1]!.stateDepth).toBeNull()
+  })
+
+  test("node instances exclude the filter lifecycle family, Advanced API instances exclude nothing", () => {
+    const filters = [
+      "eth_newFilter",
+      "eth_newBlockFilter",
+      "eth_newPendingTransactionFilter",
+      "eth_getFilterChanges",
+      "eth_getFilterLogs",
+      "eth_uninstallFilter",
+    ]
+    for (const chain of ["ethereum", "base", "bsc", "polygon", "arbitrum", "optimism"] as const) {
+      expect(defaults.chains[chain]![1]!.excludedMethods).toEqual(filters)
+      expect(defaults.chains[chain]![0]!.excludedMethods).toBeUndefined()
+    }
   })
 
   test("Advanced API instances declare full depths (indexed history, unmeasured assumption)", () => {
@@ -442,7 +460,39 @@ describe("Ankr defaults", () => {
   test("the eth_getLogs profile follows each instance's own archive depths", () => {
     const full = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
     expect(ankrLimits(full)[0]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
-    expect(ankrLimits({ logsDepth: 100_000, stateDepth: 100_000 })[0]!.logsDepth).toBe(100_000)
+    expect(ankrLimits({ logsDepth: Number.POSITIVE_INFINITY, stateDepth: 500_000_000 })[0]!.stateDepth).toBe(
+      500_000_000,
+    )
     expect(ankrLimits(full)[0]!.maxResults).toBe(10000)
+  })
+
+  test("overshoot errors are not limit errors: -32062, -32602 and Polygon -32000 fail fast instead of splitting", () => {
+    const profile = ankrLimits({
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    })[0]!
+    const error = (code: number, message: string): JsonRpcError => ({ code, message })
+    // Large overshoot, small overshoot, and the Polygon variant (exact
+    // message only) — none of them may split the chunk.
+    expect(limitKindFor(profile, error(-32062, "Block range is too large"))).toBeNull()
+    expect(
+      limitKindFor(
+        profile,
+        error(-32602, "block range extends beyond current head block: requested 26611652, head 26609152"),
+      ),
+    ).toBeNull()
+    expect(limitKindFor(profile, error(-32000, "invalid block range params"))).toBeNull()
+    // A bare -32000 with any other message is not claimed either.
+    expect(limitKindFor(profile, error(-32000, "something else went wrong"))).toBeNull()
+    // The result-count limit still splits.
+    expect(limitKindFor(profile, error(-32200, "query exceeds max results 10000"))).toBe("result_count")
+  })
+
+  test("-32053 key/plan gate is a method capability error, -32603 is not", () => {
+    expect(matchAnkrCapability({ code: -32053, message: "API key is not allowed to access method" }, false)).toBe(
+      "method",
+    )
+    expect(matchAnkrCapability({ code: -32075, message: "Method disabled" }, false)).toBe("method")
+    expect(matchAnkrCapability({ code: -32603, message: "Internal error" }, false)).toBeNull()
   })
 })

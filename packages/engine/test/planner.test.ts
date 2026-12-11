@@ -7,11 +7,11 @@ const alchemy = ALCHEMY_LIMITS[0]!
 const FULL = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
 const ankr = ankrLimits(FULL)[0]!
 
-/** A drpc-style profile: the engine must support it with no code change. */
+/** A drpc profile with the measured limits: 101 blocks, 20,000 results. */
 const drpc: MethodLimitProfile = {
   method: "eth_getLogs",
-  maxBlockRange: 1000,
-  maxResults: 5000,
+  maxBlockRange: 101,
+  maxResults: 20000,
   logsDepth: Number.POSITIVE_INFINITY,
   stateDepth: Number.POSITIVE_INFINITY,
 }
@@ -67,19 +67,51 @@ describe("planGetLogs", () => {
 
   test("drpc profile: no engine change, chunks follow the declared limits", () => {
     // Declaring the profile is still enough — no engine code change —
-    // and a declared maxBlockRange caps the chunk directly: 1,000
+    // and a declared maxBlockRange caps the chunk directly: 101
     // blocks, not the old fixed 10-block cap.
     const plan = planGetLogs({ fromBlock: 0, toBlock: 99, profile: drpc })
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
     expect(plan.chunks).toHaveLength(1)
     expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 99 })
+    const two = planGetLogs({ fromBlock: 0, toBlock: 201, profile: drpc })
+    expect(two.ok).toBe(true)
+    if (!two.ok) return
+    expect(two.chunks).toHaveLength(2)
+    expect(two.chunks[0]).toEqual({ fromBlock: 0, toBlock: 100 })
+    expect(two.chunks[1]).toEqual({ fromBlock: 101, toBlock: 201 })
     const big = planGetLogs({ fromBlock: 0, toBlock: 2499, profile: drpc, maxCalls: 300 })
     expect(big.ok).toBe(true)
     if (!big.ok) return
-    expect(big.chunks).toHaveLength(3)
-    expect(big.chunks[0]).toEqual({ fromBlock: 0, toBlock: 999 })
-    expect(big.chunks[2]).toEqual({ fromBlock: 2000, toBlock: 2499 })
+    expect(big.chunks).toHaveLength(25)
+    expect(big.chunks[0]).toEqual({ fromBlock: 0, toBlock: 100 })
+    expect(big.chunks[24]).toEqual({ fromBlock: 2424, toBlock: 2499 })
+  })
+
+  test("drpc profile: 10,000 blocks need 100 calls at 101 blocks each", () => {
+    // ceil(10,000 / 101) = 100: the 80-call planned target cannot serve
+    // it, so the planner reports the count instead of planning.
+    const plan = planGetLogs({ fromBlock: 0, toBlock: 9999, profile: drpc, maxCalls: 80 })
+    expect(plan.ok).toBe(false)
+    if (plan.ok) return
+    expect(plan.reason).toBe("call_budget_exceeded")
+    expect(plan.callsNeeded).toBe(100)
+    expect(plan.maxCalls).toBe(80)
+  })
+
+  test("drpc profile: the result cap never widens a range-capped chunk", () => {
+    // 20,000 results at 1 log/block would allow a 14,000-block chunk
+    // through density, but the declared 101-block range cap binds first.
+    const plan = planGetLogs({
+      fromBlock: 0,
+      toBlock: 999,
+      profile: drpc,
+      estimatedLogsPerBlock: 1,
+    })
+    expect(plan.ok).toBe(true)
+    if (!plan.ok) return
+    expect(plan.chunks).toHaveLength(10)
+    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 100 })
   })
 
   test("unknown profile: conservative 10-block start", () => {
