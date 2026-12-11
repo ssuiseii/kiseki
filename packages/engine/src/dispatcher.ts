@@ -187,8 +187,9 @@ const effectiveChunkWidth = (
 export async function dispatchGetLogs(
   options: DispatchGetLogsOptions,
 ): Promise<DispatchGetLogsResult> {
-  const { chain, filter, fromBlock, toBlock, candidates } = options
+  const { chain, filter, fromBlock, candidates } = options
   const head = options.head ?? null
+  let toBlock = options.toBlock
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const maxCalls = options.maxCalls ?? DEFAULT_MAX_CALLS
@@ -204,6 +205,17 @@ export async function dispatchGetLogs(
   const densityHistory = options.densityHistory ?? new DensityHistory()
   const latencyTracker = options.latencyTracker ?? new LatencyTracker()
   const fingerprint = filterFingerprint(chain, filter)
+
+  // A numeric toBlock past the known head names blocks that do not
+  // exist yet. Some upstreams reject such a range outright, others
+  // silently serve only up to the head, so the range is pinned to the
+  // head here, once, before any planning — the same normalization for
+  // every upstream, with no per-provider branch and no dependence on
+  // which entry point called in. When the head is unknown there is
+  // nothing to pin against, so the range passes through unchanged.
+  // After pinning, a fromBlock past the head fails the range check
+  // below with no upstream call.
+  if (head !== null && toBlock > head) toBlock = head
 
   // Pre-flight ceiling (no quota deducted): the -32009 contract is
   // deferred, so beyond-ceiling items fail on the existing path.
