@@ -8,14 +8,14 @@
  * it only reads numbers from the profile. That is the whole point of the
  * locked principle: a new provider works by declaring its profile alone.
  *
- * Chunk sizing, in order (Topic 1, Fase A — supersedes the 8 Dec 2026
+ * Chunk sizing, in order (Fase A — supersedes the 8 Dec 2026
  * fixed 10-block cap, which made the adaptive formula below dead code):
  *
  *  1. A declared `maxBlockRange` caps the chunk directly (Alchemy: 10).
  *  2. Otherwise a declared `maxResults` caps it through the density
  *     estimate: `floor(maxResults * 0.7 / logsPerBlock)` (Ankr: 10,000
  *     results). The 0.7 safety factor is an interim guess with no
- *     statistical foundation yet (plan §4.5): it targets 70% of the
+ *     statistical foundation yet: it targets 70% of the
  *     provider result cap per chunk. Once P90 density per chunk window
  *     is measured, it is replaced by `floor(maxResults / P90_density)`.
  *  3. With no estimate at all the start is conservative: 10 blocks — the
@@ -24,9 +24,9 @@
  *     global hard cap — in particular for providers with no measured
  *     range/result cap at all, e.g. Validation Cloud Polygon).
  *  5. When the profile flags `unknownRangeLimit`, density-derived chunks
- *     are additionally capped at 1,000 blocks — the research note's
- *     conservative bound (1,000 blocks passed on all chains for Ankr
- *     `-32062`), not a measured threshold, and never presented as one.
+ *     are additionally capped at 1,000 blocks — a conservative bound
+ *     (1,000 blocks passed on all chains for Ankr `-32062`), not a
+ *     measured threshold, and never presented as one.
  */
 
 import type { MethodLimitProfile } from "./limits.js"
@@ -56,7 +56,7 @@ export type PlanGetLogsInput = {
   maxChunkBlocks?: number
 }
 
-/** Safety factor on the provider result cap (interim guess, plan §4.5). */
+/** Safety factor on the provider result cap (interim guess, no statistical foundation yet). */
 export const DENSITY_SAFETY_FACTOR = 0.7
 
 /** Global hard cap on one chunk, whatever the provider declares. */

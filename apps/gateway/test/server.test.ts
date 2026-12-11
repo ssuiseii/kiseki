@@ -4,8 +4,8 @@
  * A method no configured provider covers on the chain is rejected with
  * -32601 ("method not supported by any configured upstream",
  * data {chain, method, cap: "method"}) before any upstream call and
- * before any quota is charged (Bun repo, confirmed 6 Dec 2026;
- * docs/errors.md). -32006 stays for providers that cover the method
+ * before any quota is charged (Bun repo, confirmed 6 Dec 2026).
+ * -32006 stays for providers that cover the method
  * but are all sick, unsupported, or down — retryable, unlike -32601.
  */
 
@@ -185,7 +185,7 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.result).toEqual([])
-    // Two attempts: one eth_blockNumber for the head (Topic 2 depth
+    // Two attempts: one eth_blockNumber for the head (the archive-depth
     // check, cached 2s per chain), one eth_getLogs dispatch.
     expect(attempts()).toBe(2)
   })

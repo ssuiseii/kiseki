@@ -1,8 +1,8 @@
 /**
- * Structured logging contract. Injected everywhere (implementation.md §1) so
- * tests can assert on log content and so the concrete sink stays in `kiseki`.
+ * Structured logging contract. Injected everywhere so tests can assert on
+ * log content and so the concrete sink stays in the embedding app.
  *
- * HARD RULE (design.md §18.2): never log upstream apikey tokens or client keys.
+ * HARD RULE: never log upstream apikey tokens or client keys.
  * Callers pass `label` only; core never sees a reason to log a token.
  */
 

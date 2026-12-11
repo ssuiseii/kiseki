@@ -1,6 +1,5 @@
 /**
- * Outcome taxonomy — the ONLY thing the router sees from an upstream package
- * (design.md §7.1, decisions #23/#34–36, implementation.md §2).
+ * Outcome taxonomy — the ONLY thing the router sees from an upstream package.
  *
  * The router reacts to `kind`, never to raw provider errors.
  */
@@ -14,10 +13,11 @@ export type Entry =
 
 /**
  * An item that the upstream turned out not to be able to serve, despite the
- * static capability matrix claiming otherwise (design.md §8.3).
+ * static capability matrix claiming otherwise.
  *
  * `providerError` is the original provider error and becomes the final answer if
- * no further upstream is left to try (decision #36: passthrough).
+ * no further upstream is left to try: the original error is passed through
+ * verbatim.
  *
  * `cap: "params"` is the exception: the item regroups because of its parameters,
  * not because the instance lacks the method, so no runtime note is recorded
@@ -45,5 +45,5 @@ export type ProviderOutcome =
    * provider, and answers `-32008` when nothing else is left.
    */
   | { kind: "misconfigured"; status?: number }
-  /** Broadcast state unknown (sendRaw). Stops BOTH levels (design.md §11.3). */
+  /** Broadcast state unknown (sendRaw). Stops BOTH levels: the transaction may already have reached the node, so it must never be re-sent. */
   | { kind: "ambiguous" }

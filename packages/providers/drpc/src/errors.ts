@@ -5,8 +5,7 @@ import {
 
 /**
  * dRPC error strings that PROVE the instance cannot serve the method
- * (recorded verbatim from live responses, notes/research-notes/drpc-provider.md
- * §6, 2026-12-09):
+ * (recorded verbatim from live responses, 2026-12-09):
  *
  *  - code `35` — `"method is not available on free plan, please upgrade to
  *    paid plan"` (`txpool_content`) / `"method is not available on free

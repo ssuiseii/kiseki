@@ -8,7 +8,7 @@
  * engine code change. If you are about to write `if (provider === ...)`
  * in this package, stop: the profile is the place for that fact.
  *
- * Measured values only (research notes, 24 Nov 2026). Anything unmeasured
+ * Measured values only (24 Nov 2026). Anything unmeasured
  * is `null` (unknown), never an invented number:
  *
  *  - Alchemy `eth_getLogs`: max 10 blocks inclusive (TERUKUR), no observed
@@ -22,7 +22,7 @@
  *    (`-32062 "Block range is too large"`: 7,000 blocks failed at one
  *    start, 10,000 passed at an older start), so `maxBlockRange` is `null`
  *    and `unknownRangeLimit` is true — the planner caps density-derived
- *    chunks at the research note's conservative bound (1,000 blocks,
+ *    chunks at a conservative bound (1,000 blocks,
  *    which passed on all chains) instead of trusting any threshold.
  */
 
@@ -42,7 +42,7 @@ export type LimitErrorMatcher = (error: JsonRpcError) => LimitKind | null
 
 /**
  * Archive depth: how far back from head this provider can serve a
- * historical range for the method (Topic 2, 11 Dec 2026). Archive is
+ * historical range for the method. Archive is
  * NOT a boolean — it differs per provider, per chain, and per data type
  * (logs vs state), so a single flag misclassifies either way.
  *
@@ -101,8 +101,8 @@ export type MethodLimitProfile = {
 
 /**
  * Generic limit matcher, used when a profile declares no matcher of its
- * own. It only recognises error shapes recorded verbatim in the research
- * notes — never a guessed message:
+ * own. It only recognises error shapes recorded verbatim from live
+ * measurement — never a guessed message:
  *
  *  - `-32200` "query exceeds max results 10000, ..." → `result_count`
  *  - `-32062` "Block range is too large" → `block_range`

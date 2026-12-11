@@ -1,5 +1,5 @@
 /**
- * Method-pattern matching for the static capability matrix (design.md §8.1).
+ * Method-pattern matching for the static capability matrix.
  *
  * Patterns are exact method names or a trailing `*` wildcard (`eth_*`). A `*`
  * anywhere else is a config error caught at load time; here we simply refuse to
@@ -31,7 +31,7 @@ export const supportsMethod = (
   method: string,
   excluded: readonly string[] = [],
 ): boolean => {
-  // Topic 3: wildcard + deny list. A wildcard claim (e.g. `eth_*`) must
+  // Wildcard + deny list. A wildcard claim (e.g. `eth_*`) must
   // not silently claim methods measured as gated (dRPC filters, VC's
   // `eth_coinbase`). An exclusion wins over an inclusion.
   if (excluded.some((pattern) => matchesMethodPattern(pattern, method))) return false
@@ -48,7 +48,7 @@ export type ArchiveNeed = {
   kind: "logs" | "state"
 }
 
-/** Would `blocked` and `supported` patterns overlap? Startup validation (§15.1 r5). */
+/** Would `blocked` and `supported` patterns overlap? Startup validation. */
 export const patternsOverlap = (a: string, b: string): boolean => {
   const prefixOf = (pattern: string): string =>
     pattern.endsWith("*") ? pattern.slice(0, -1) : `${pattern}`
@@ -66,10 +66,10 @@ export const patternsOverlap = (a: string, b: string): boolean => {
 }
 
 /**
- * Capability check for one upstream against a group's needs (design.md §6.1).
+ * Capability check for one upstream against a group's needs.
  * Every item's method must be covered (minus exclusions), and the
  * provider's archive depth for the requested kind must reach `fromBlock`
- * (Topic 2: depth, not a boolean).
+ * (depth, not a boolean).
  */
 export const capabilityCovers = (
   capability: {

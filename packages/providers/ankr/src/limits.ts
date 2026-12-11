@@ -9,10 +9,10 @@
  * `maxBlockRange` is `null` and `unknownRangeLimit` is true — the
  * planner caps density-derived chunks at 1,000 blocks instead of
  * trusting any threshold. Archive is per-chain, not per-provider —
- * measured live 2026-12-10 (notes/research-notes/ankr-archive.md):
- * full archive on ethereum, base, bsc, polygon; arbitrum bounded to
- * head-100k; optimism unmeasured — so this is a factory, and
- * `index.ts` passes each instance's own archive depths (dRPC precedent).
+ * measured live 2026-12-10: full archive on ethereum, base, bsc,
+ * polygon; arbitrum bounded to head-100k; optimism unmeasured — so
+ * this is a factory, and `index.ts` passes each instance's own archive
+ * depths (dRPC precedent).
  * Unfiltered start: 10 blocks passed twice on all chains.
  */
 

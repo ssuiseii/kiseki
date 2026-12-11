@@ -1,6 +1,6 @@
 /**
  * Simplified-config defaults: what a provider package declares so a user
- * never has to write it (see "Penyederhanaan konfigurasi" in the proposals).
+ * never has to write it.
  *
  * A provider package that exports `defaults` is usable from the simplified
  * form (`providers` + `chains`); a package without it — `generic` — stays
@@ -10,7 +10,7 @@
  * methods, more chains, or a chain through a different host is expressed
  * with a partial override or the full form, never by widening these tables.
  *
- * Numbers here come from the provider research notes. An unmeasured value
+ * Numbers here come from measured provider behavior. An unmeasured value
  * must be marked as a conservative assumption in the package that declares
  * it, never presented as a measurement.
  */
@@ -40,9 +40,9 @@ export type ProviderInstanceDefaults = {
   provider: string
   url_template: string
   methods: string[]
-  /** Deny list, see `Capability.excludedMethods` (Topic 3). */
+  /** Deny list, see `Capability.excludedMethods`. */
   excludedMethods?: string[]
-  /** Archive depths, see `Capability` (Topic 2). */
+  /** Archive depths, see `Capability`. */
   logsDepth: number | null
   stateDepth: number | null
   /** Default buckets for every apikey of this instance. */

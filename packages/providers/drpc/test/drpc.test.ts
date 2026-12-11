@@ -1,8 +1,8 @@
 /**
  * dRPC conformance: defaults, costs, capability/limit matchers, and a
  * smoke call through a real pool adapter. Error fixtures are copied
- * verbatim from the live measurement (notes/research-notes/drpc-provider.md,
- * 2026-12-09, 182 probes, one free-tier account).
+ * verbatim from the live measurement (2026-12-09, 182 probes, one
+ * free-tier account).
  */
 
 import { describe, expect, test } from "vitest"

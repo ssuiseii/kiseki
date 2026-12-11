@@ -45,7 +45,7 @@ const ERROR_MISCONFIGURED = -32008
 const ERROR_AMBIGUOUS = -32007
 
 /**
- * Head cache (Topic 2): archive eligibility needs the chain head
+ * Head cache: archive eligibility needs the chain head
  * (`head - fromBlock <= depth`), and the head barely moves within 2
  * seconds, so one `eth_blockNumber` serves every `eth_getLogs` in
  * that window instead of one per request.
@@ -86,7 +86,7 @@ function matchesMethod(
   method: string,
   excluded: readonly string[] = [],
 ): boolean {
-  // Topic 3: an exclusion always wins over a wildcard inclusion.
+  // An exclusion always wins over a wildcard inclusion.
   if (
     excluded.some((pattern) =>
       pattern.endsWith("*") ? method.startsWith(pattern.slice(0, -1)) : pattern === method,
@@ -240,9 +240,9 @@ async function handleGetLogs(
       cap: "method",
     })
   }
-  // Archive eligibility needs the head (Topic 2 fix: the old code
-  // derived it from the range width, `toBlock - fromBlock > 128`,
-  // which wrongly sent old-but-narrow ranges to non-archive providers).
+  // Archive eligibility needs the head: it is judged from how far
+  // fromBlock sits behind the head, not from the range width, so an
+  // old-but-narrow range is not wrongly sent to a non-archive provider.
   // The head is fetched once and cached for 2s per chain.
   const headResult = await fetchHeadBlock(engine, chain, id, headCache)
   if (!headResult.ok) return headResult.response

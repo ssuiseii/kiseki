@@ -1,5 +1,5 @@
 /**
- * JSON-RPC 2.0 wire types (design.md §7.1, implementation.md §2).
+ * JSON-RPC 2.0 wire types.
  *
  * These are the shapes that cross the HTTP boundary in both directions. Nothing
  * here is provider specific.

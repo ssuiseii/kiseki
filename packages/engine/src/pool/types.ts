@@ -15,7 +15,7 @@ export type PoolKey = {
   buckets: BucketSpec[]
 }
 
-/** Observability hooks. The concrete metrics live in `kiseki` (design.md §18). */
+/** Observability hooks. The concrete metrics live in the embedding app. */
 export type PoolObserver = {
   onKeyAttempt?(upstream: string, label: string, outcome: string): void
   onKeyFailover?(upstream: string): void
@@ -31,13 +31,13 @@ export type ApikeyPoolOptions = {
   url(token: string): string
   /** Effective cost per method for THIS provider (override ?? global ?? 1). */
   costFor: CostResolver
-  /** Provider signature hook layered over the generic table (§8.3). */
+  /** Provider signature hook layered over the generic table. */
   matchCapability?: CapabilityErrorMatcher
-  /** Providers billing per HTTP call instead of per item (§5.5 rule 2). */
+  /** Providers billing per HTTP call instead of per item: the quota charge is the single most expensive item, not the sum. */
   countsBatchAsOne?: boolean
   /** Provider quirks: extra headers per token. */
   headers?(token: string): Record<string, string>
-  /** Per-instance timeout override; wins over the classifier value (§14). */
+  /** Per-instance timeout override; wins over the classifier value. */
   timeoutMs?: number
   /**
    * Canonical-namespace table (`kiseki_*` → provider method). Absent = this

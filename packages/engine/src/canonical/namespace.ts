@@ -4,7 +4,7 @@
  * A provider package declares HOW it serves a canonical method; the pool engine
  * applies the mapping transparently. The router never sees any of this:
  * capability enrichment makes the canonical name look like any other covered
- * method (design.md §7.3, decision #37).
+ * method.
  *
  * Two things live here, and nowhere else:
  *
@@ -296,7 +296,7 @@ export type TokenAmount = z.infer<typeof tokenAmountSchema>
  * `kiseki_getAccountBalance` tokens) have nothing to sort by and keep
  * upstream order.
  *
- * Formatting rules (same decision — cross-upstream consistency, 2026-12-06):
+ * Formatting rules (same consistency rule, 2026-12-06):
  *
  *  - Canonical addresses are lowercase (checksum casing is a display detail
  *    and differs per provider: Ankr lowercases, Blockscout checksums).

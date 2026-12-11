@@ -11,8 +11,7 @@ import type { ProviderDefaults } from "@kiseki/engine"
  *   - Node API: `https://rpc.ankr.com/<alias>/{apikey}`, methods `eth_*`,
  *     buckets 15 RPS + 600 RPM.
  *
- * Archive depths were measured live 2026-12-10
- * (notes/research-notes/ankr-archive.md): the Node API serves full
+ * Archive depths were measured live 2026-12-10: the Node API serves full
  * archive on ethereum, base, bsc and polygon (state at block 1
  * answered); arbitrum serves archive back to head-100k but not
  * genesis (blocks 1/1000 answer -32055 "No nodes available");

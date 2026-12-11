@@ -1,8 +1,8 @@
 /**
  * Capability-mismatch signatures and runtime capability notes.
  *
- * design.md §8.3 / decision #35: a mismatch is proven at runtime by three
- * families of signals, mapped to a capability dimension:
+ * A mismatch is proven at runtime by three families of signals, mapped to
+ * a capability dimension:
  *
  *  - `-32601`                                    → `method`
  *  - missing/pruned state (historical query)     → `archive`
@@ -10,8 +10,8 @@
  *
  * Provider packages may tighten or extend the fallback table via
  * `matchCapabilityError`. The result is never a final client error: it feeds a
- * runtime note plus a regroup (decision #34), and only becomes the client's
- * answer when no upstream is left (decision #36).
+ * runtime note plus a regroup, and only becomes the client's
+ * answer when no upstream is left.
  */
 
 import type { JsonRpcError } from "./types/jsonrpc.js"
@@ -55,8 +55,8 @@ const ARCHIVE_STATE_PATTERNS: readonly RegExp[] = [
 
 /**
  * Only meaningful for historical queries: a block that a non-archive node has
- * already discarded looks identical to a block that never existed. Decision #35
- * accepts the false positive (bounded to one extra route) so that a genuine
+ * already discarded looks identical to a block that never existed. The false
+ * positive is accepted (bounded to one extra route) so that a genuine
  * classifier miss is still corrected.
  */
 const HISTORICAL_BLOCK_PATTERNS: readonly RegExp[] = [
@@ -77,7 +77,7 @@ const errorText = (error: JsonRpcError): string => {
 }
 
 /**
- * Default signature table (implementation.md §5). Used when the provider package
+ * Default signature table. Used when the provider package
  * supplies no matcher, or as the fallback after a provider matcher returns null.
  */
 export const matchCapabilityError: CapabilityErrorMatcher = (error, isHistorical) => {
@@ -112,10 +112,10 @@ export const isMethodNotFound = (error: JsonRpcError): boolean =>
 
 /**
  * In-memory runtime capability notes, per upstream instance and independent of
- * apikey (design.md §8.3). They make the NEXT request skip an upstream that was
+ * apikey. They make the NEXT request skip an upstream that was
  * proven unable to serve a method/archive, instead of re-learning the mismatch.
  *
- * Reset on config reload (design.md §19) and never persisted.
+ * Reset on config reload and never persisted.
  */
 export class RuntimeNotes {
   /** instance → set of concrete methods proven unsupported. */

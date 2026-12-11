@@ -10,9 +10,9 @@ import { buildHttpUrl, buildRequests, refererFor } from "./body.js"
 
 /** Weight floor so a ready-but-drained key still has a non-zero chance. */
 const WEIGHT_EPSILON = 1e-9
-/** Distinct keys failing in a row before the whole provider is parked (§13). */
+/** Distinct keys failing in a row before the whole provider is parked. */
 const DEFAULT_SICK_THRESHOLD = 3
-/** Exponential provider cooldown bounds (§13). */
+/** Exponential provider cooldown bounds. */
 const SICK_BASE_MS = 1000
 const SICK_CAP_MS = 60_000
 
@@ -25,7 +25,7 @@ export class ApikeyPool {
   private readonly sickThreshold: number
   /** Canonical name → translation. Empty when the package serves none. */
   private readonly translations: ReadonlyMap<string, MethodTranslation>
-  /** Consecutive key failures across distinct keys (design.md §13). */
+  /** Consecutive key failures across distinct keys. */
   private crossKeyFailures = 0
   private sickUntilMs = 0
   private sickLevel = 0
@@ -63,7 +63,7 @@ export class ApikeyPool {
   }
 
   /**
-   * Σ headroom over usable apikeys (§6.2). A key in cooldown contributes 0: it
+   * Total headroom over usable apikeys. A key in cooldown contributes 0: it
    * cannot serve, so it is not a "key-equivalent of free capacity".
    */
   weight(): number {
@@ -143,7 +143,7 @@ export class ApikeyPool {
    * The name passed here is the EFFECTIVE one (the upstream method for a
    * translated item): a provider's cost table prices its own method names, so
    * `kiseki_getTokenTransfers` must be charged whatever `ankr_getTokenTransfers`
-   * costs, not the implicit 1 (namespace.ts, plan A §4.4).
+   * costs, not the implicit 1.
    */
   private itemCost(method: string): number {
     const cost = this.options.costFor(method)
@@ -293,7 +293,7 @@ export class ApikeyPool {
   /**
    * Apply `mapResponse` to the successful entries of one attempt.
    *
-   * Provider ERRORS are never translated (decision #36: passthrough verbatim).
+   * Provider ERRORS are never translated: they pass through verbatim.
    * A throw is a package bug, so it becomes a final domain error for that item —
    * retrying another upstream cannot fix a mapping function, and it would burn
    * quota for nothing.
@@ -358,14 +358,14 @@ export class ApikeyPool {
   }
 
   /**
-   * Quota charged for one HTTP call: the sum over items (design.md §5.5 rule 2),
+   * Quota charged for one HTTP call: the sum over items,
    * or the single most expensive item when the provider bills per HTTP call.
    *
    * Charging the full sum up front is the conservative reading of "no refund":
    * a partially-failed batch still consumed its items' quota.
    *
    * `costNames` are the EFFECTIVE method names (upstream names for translated
-   * items), so a provider's own cost table prices its own methods (plan A §4.4).
+   * items), so a provider's own cost table prices its own methods.
    */
   private chargeFor(costNames: readonly string[]): number {
     const perItem = costNames.map((method) => this.itemCost(method))
@@ -385,7 +385,7 @@ export class ApikeyPool {
   }
 
   /**
-   * Level-2 attempt loop (implementation.md §3). Terminates because every
+   * Level-2 attempt loop. Terminates because every
    * iteration either returns or adds exactly one key to `tried`.
    */
   async attempt(group: Group, ctx: AttemptCtx): Promise<ProviderOutcome> {
@@ -401,7 +401,7 @@ export class ApikeyPool {
     const prepared = this.prepare(group)
     // Nothing left to send (every item was rejected by the canonical schema, or
     // the group was empty): no key is charged and no request leaves the process.
-    // Those answers are final domain errors, never mismatches (§4.2).
+    // Those answers are final domain errors, never mismatches.
     if (prepared.send.length === 0) return this.poolOutcome([], prepared, group.chain)
     const costNames = prepared.send.map((outbound) => outbound.method)
     const tried = new Set<string>()
@@ -438,7 +438,7 @@ export class ApikeyPool {
 
       const key = this.pickWeighted(ready, nowMs)
       tried.add(key.label)
-      // Deduct synchronously BEFORE the fetch, no refund on failure (§5.5).
+      // Deduct synchronously BEFORE the fetch, no refund on failure.
       key.state.deduct(charge, nowMs)
 
       const result = await this.tryKey(key, group, prepared, ctx, charge)
@@ -482,7 +482,7 @@ export class ApikeyPool {
     }
   }
 
-  /** Weighted-random over ready keys, proportional to remaining credit (#26). */
+  /** Weighted-random over ready keys, proportional to remaining credit. */
   private pickWeighted(ready: readonly KeyRef[], nowMs: number): KeyRef {
     if (ready.length === 1) return ready[0]!
     const weights = ready.map((key) => key.state.headroom(nowMs) + WEIGHT_EPSILON)
@@ -783,7 +783,7 @@ export class ApikeyPool {
 
   /**
    * The JSON-RPC items of one attempt as one POST batch, mapped through the
-   * full provider-result matrix (design.md §11.2). Returns the per-item
+   * full provider-result matrix. Returns the per-item
    * verdicts, a retry signal for the next key, or a terminal `ambiguous`
    * outcome for sendRaw. The key-success mark and the final outcome stay with
    * the caller (`tryKey`), which merges these verdicts with the HTTP ones.
@@ -815,8 +815,8 @@ export class ApikeyPool {
     const response = await postJson(postOptions)
     observer?.onLatency?.(this.instance, response.latencyMs)
 
-    // Transport failures first: for sendRaw the distinction between "never
-    // reached the node" and "unknown" is the whole ballgame (design.md §11.3).
+    // Transport failures first: for sendRaw, whether the request reached the
+    // node decides whether the broadcast state is known or ambiguous.
     if (response.kind === "transport_error") {
       if (nonIdempotent && response.reachedNode) {
         key.health.markFailure(now())
@@ -884,7 +884,7 @@ export class ApikeyPool {
         key.health.markFailure(now(), "misconfigured", responseClass.status)
         if (nonIdempotent) {
           // We cannot prove the request never reached the node, so the sendRaw
-          // contract still stops BOTH levels (invariant 3). The key keeps the
+          // contract still stops BOTH levels. The key keeps the
           // configuration reason, so later requests during the cooldown get a
           // truthful `-32008` instead of a phantom `-32005`.
           observer?.onKeyAttempt?.(this.instance, key.label, "ambiguous")
@@ -909,7 +909,8 @@ export class ApikeyPool {
         key.health.markFailure(now())
         if (nonIdempotent) {
           // Timeout / reset / 5xx: we cannot know whether the tx reached the
-          // node. Stop BOTH levels (design.md §11.3).
+          // node. Stop BOTH levels: the broadcast state is unknown, so the
+          // transaction must never be re-sent.
           observer?.onKeyAttempt?.(this.instance, key.label, "ambiguous")
           logger.warn("sendRaw ambiguous", {
             upstream: this.instance,
@@ -975,15 +976,15 @@ export class ApikeyPool {
   }
 
   /**
-   * implementation.md §3 `poolOutcome`:
-   *   - every item mismatched  → `unsupported` (regroup all, #34)
+   * How verdicts combine into one outcome:
+   *   - every item mismatched  → `unsupported` (regroup all)
    *   - some mismatched        → `success` + `unsupportedItems`
    *   - only node answers      → `domain_error` (final, no failover)
    *   - otherwise              → `success`
    *
    * Entries whose canonical params were invalid were answered before the fetch;
    * they are merged back here so the router sees one complete entry set for the
-   * items it handed over (implementation.md §2). They are real node-style
+   * items it handed over. They are real node-style
    * answers — final domain errors — so they are never regrouped.
    *
    * Items whose params this upstream cannot represent were also decided before
@@ -1010,7 +1011,7 @@ export class ApikeyPool {
 
     // Success results are translated into the canonical shape here: the raw
     // provider result never leaves the pool for a canonical item. Provider
-    // errors inside `entries` are already verbatim and stay untouched (#36).
+    // errors inside `entries` are already verbatim and stay untouched.
     const entries = this.mapEntries(answered, prepared.send, chain)
 
     // Counted AFTER mapping, so a package that cannot map a real answer is
@@ -1030,7 +1031,7 @@ export class ApikeyPool {
     return { kind: "success", entries }
   }
 
-  /** Provider-level sick cooldown, exponential 1s → 60s (design.md §13). */
+  /** Provider-level sick cooldown, exponential 1s → 60s. */
   private tripProviderSick(): void {
     this.sickLevel += 1
     const backoffMs = Math.min(SICK_CAP_MS, SICK_BASE_MS * 2 ** (this.sickLevel - 1))

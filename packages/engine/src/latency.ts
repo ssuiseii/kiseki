@@ -1,5 +1,5 @@
 /**
- * Latency scoring from previous requests only (Topic 1 update, 11 Dec 2026).
+ * Latency scoring from previous requests only.
  *
  * Zero hedging: a slow chunk is never duplicated to another upstream —
  * every copy burns quota with no refund. Instead the scheduler learns

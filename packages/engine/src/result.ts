@@ -1,6 +1,5 @@
 /**
- * Classification: HTTP response → per-item verdicts (design.md §11.2,
- * implementation.md §3). Pure functions over the raw response, no I/O, so the
+ * Classification: HTTP response → per-item verdicts. Pure functions over the raw response, no I/O, so the
  * whole matrix is unit-testable.
  *
  * The caller (ApikeyPool) then decides which verdicts accumulate, which trigger
@@ -157,7 +156,7 @@ const matchItem = (
 }
 
 export type ClassifyBodyOptions = {
-  /** Provider-specific signature hook (design.md §8.3). */
+  /** Provider-specific signature hook. */
   matchCapability?: CapabilityErrorMatcher
   /** Called for each proven mismatch, so the pool can raise a runtime note. */
   onCapabilityMismatch?: (item: UnsupportedItem, cap: CapabilityCap) => void
@@ -165,7 +164,7 @@ export type ClassifyBodyOptions = {
 
 /**
  * Split a 2xx JSON-RPC body into per-item verdicts, applying the capability
- * signature table to every error (design.md §11.2 rows 3–5).
+ * signature table to every error.
  */
 export const classifyBody = (
   text: string,
@@ -247,7 +246,7 @@ export const verdictToEntry = (verdict: ItemVerdict): Entry | undefined => {
         final: true,
       }
     case "capability_mismatch":
-      // `final` stays false until the router gives up (implementation.md §2).
+      // `final` stays false until the router gives up.
       return {
         originalIndex: verdict.item.originalIndex,
         ok: false,
@@ -294,7 +293,7 @@ export type RestVerdict =
   | { kind: "misconfigured"; status: number }
 
 export type ClassifyRestOptions = {
-  /** Provider-specific signature hook (design.md §8.3). */
+  /** Provider-specific signature hook. */
   matchCapability?: CapabilityErrorMatcher
   /** Called for each proven mismatch, so the pool can raise a runtime note. */
   onCapabilityMismatch?: (item: UnsupportedItem, cap: CapabilityCap) => void

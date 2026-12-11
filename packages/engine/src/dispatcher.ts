@@ -15,12 +15,12 @@
  *    ready, if no candidate exists at all, or if the call budget is
  *    exhausted.
  *
- * Fase A (Topic 1–3, 11 Dec 2026) — supersedes the 8 Dec 2026 single
+ * Fase A (11 Dec 2026) — supersedes the 8 Dec 2026 single
  * 100-block ceiling:
  *
  *  - Adaptive chunking: the planner sizes chunks from each provider's
  *    declared limits and the learned filter density (no fixed 10-block
- *    cap). Unfiltered maxima per chain (Topic 1 §4.2): ethereum 50,
+ *    cap). Unfiltered maxima per chain: ethereum 50,
  *    polygon 60, base 450, arbitrum 1200, others 100 interim. Filtered
  *    (address OR topics) max range is 10,000 blocks, guarded by the
  *    log pre-flight below — the range ceiling alone never decides.
@@ -131,7 +131,7 @@ const DEFAULT_PLANNED_CALLS_TARGET = 80
 const DEFAULT_MAX_LOGS = 100_000
 const DEFAULT_MAX_WAIT_MS = 30_000
 
-/** Unfiltered maxima per chain (Topic 1 §4.2, measured densities). */
+/** Unfiltered maxima per chain, from measured densities. */
 export const UNFILTERED_MAX_BLOCKS: Readonly<Record<string, number>> = {
   ethereum: 50,
   polygon: 60,
@@ -253,7 +253,7 @@ export async function dispatchGetLogs(
 
   const coversMethod = (candidate: ChunkCandidate): boolean => {
     const capability = candidate.adapter.capability()
-    // Archive eligibility is depth vs head (Topic 2), not a boolean.
+    // Archive eligibility is depth vs head, not a boolean.
     if (head !== null) {
       const depth = candidate.profile?.logsDepth ?? capability.logsDepth
       if (!isDepthEligible(depth, head, fromBlock)) return false
@@ -269,7 +269,7 @@ export async function dispatchGetLogs(
     candidates.filter((candidate) => !tried.has(candidate.name) && coversMethod(candidate))
 
   /**
-   * Generic 5% rule (Topic 1 §4.6): a provider whose maxBlockRange is
+   * Generic 5% rule: a provider whose maxBlockRange is
    * under 5% of the total range is excluded from initial scheduling but
    * stays as fallback — unless it is the only archive-eligible
    * candidate, or no candidate passes the rule at all.

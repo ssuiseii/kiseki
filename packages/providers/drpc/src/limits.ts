@@ -1,8 +1,7 @@
 import type { LimitErrorMatcher, MethodLimitProfile } from "@kiseki/engine"
 
 /**
- * dRPC `eth_getLogs` limits (measured, notes/research-notes/drpc-provider.md
- * §5, 2026-12-09):
+ * dRPC `eth_getLogs` limits (measured 2026-12-09):
  *
  *  - `maxBlockRange: 101` — a 101-block inclusive window passes, 102 fails
  *    (HTTP 400, code 35, `"ranges over 100 blocks are not supported on

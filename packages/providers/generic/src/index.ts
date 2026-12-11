@@ -6,7 +6,7 @@
  * still registers with the engine registry, so the global rules apply
  * to it too.
  *
- * Archive depths (Topic 2): a number is at most that many blocks back
+ * Archive depths: a number is at most that many blocks back
  * from head, `"full"` is genesis, `null`/absent is the unmeasured
  * default of 128 blocks.
  */

@@ -1,5 +1,5 @@
 /**
- * Per-filter log-density history (Topic 1, §4.4/§4.9).
+ * Per-filter log-density history, used to size eth_getLogs chunks.
  *
  * Density is a property of the chain + filter, not of the provider: the
  * same USDC filter returns the same logs per block on Alchemy and Ankr
@@ -12,7 +12,7 @@
  * must go through the probe path instead of a fabricated fallback.
  *
  * The safety factor 0.7 in the planner is an interim guess with no
- * statistical foundation yet (plan §4.5). Once enough chunk samples
+ * statistical foundation yet. Once enough chunk samples
  * exist per fingerprint, `p90()` replaces it via
  * `floor(maxResults / P90_density)`.
  */
