@@ -29,6 +29,7 @@ import { createHash } from "node:crypto"
 import { Hono } from "hono"
 import {
   dispatchGetLogs,
+  isDepthEligible,
   type ChunkCandidate,
   type JsonRpcId,
   type KisekiEngine,
@@ -43,8 +44,15 @@ const ERROR_RATE_LIMITED = -32005
 const ERROR_MISCONFIGURED = -32008
 const ERROR_AMBIGUOUS = -32007
 
-/** Archive is assumed when the range starts more than 128 blocks back. */
-const ARCHIVE_DEPTH_BLOCKS = 128
+/**
+ * Head cache: archive eligibility needs the chain head
+ * (`head - fromBlock <= depth`), and the head barely moves within 2
+ * seconds, so one `eth_blockNumber` serves every `eth_getLogs` in
+ * that window instead of one per request.
+ */
+const HEAD_CACHE_TTL_MS = 2_000
+
+type HeadCacheEntry = { head: number; fetchedAtMs: number }
 
 type AuthKeys = { label: string; tokenDigest: string }[]
 
@@ -73,7 +81,19 @@ function jsonRpcError(id: unknown, code: number, message: string, data?: unknown
   )
 }
 
-function matchesMethod(patterns: readonly string[], method: string): boolean {
+function matchesMethod(
+  patterns: readonly string[],
+  method: string,
+  excluded: readonly string[] = [],
+): boolean {
+  // An exclusion always wins over a wildcard inclusion.
+  if (
+    excluded.some((pattern) =>
+      pattern.endsWith("*") ? method.startsWith(pattern.slice(0, -1)) : pattern === method,
+    )
+  ) {
+    return false
+  }
   return patterns.some((pattern) =>
     pattern.endsWith("*") ? method.startsWith(pattern.slice(0, -1)) : pattern === method,
   )
@@ -95,19 +115,29 @@ function parseBlockTag(value: unknown): { ok: true; block: number | "latest" } |
   return { ok: false }
 }
 
-function buildCandidates(engine: KisekiEngine, chain: string, needsArchive: boolean): ChunkCandidate[] {
+/**
+ * Candidates for `eth_getLogs` on a chain, filtered by method coverage
+ * (minus exclusions) and by archive depth: a provider serves this
+ * range only when `head - fromBlock <= logsDepth`. With `head === null`
+ * (head unknown, e.g. while fetching it) depth cannot be judged and
+ * every method-covering provider is a candidate.
+ */
+function buildCandidates(
+  engine: KisekiEngine,
+  chain: string,
+  head: number | null,
+  fromBlock: number,
+): ChunkCandidate[] {
   const candidates: ChunkCandidate[] = []
   for (const provider of engine.registry.forChain(chain)) {
     const adapter = engine.adapter(provider.name)
     if (adapter === undefined) continue
     const capability = adapter.capability()
-    if (!matchesMethod(capability.methods, "eth_getLogs")) continue
-    if (needsArchive && !capability.archive) continue
-    candidates.push({
-      name: provider.name,
-      adapter,
-      profile: engine.registry.limitProfileFor(provider.name, "eth_getLogs") ?? null,
-    })
+    if (!matchesMethod(capability.methods, "eth_getLogs", capability.excludedMethods ?? [])) continue
+    const profile = engine.registry.limitProfileFor(provider.name, "eth_getLogs") ?? null
+    const depth = profile?.logsDepth ?? capability.logsDepth
+    if (!isDepthEligible(depth, head, fromBlock)) continue
+    candidates.push({ name: provider.name, adapter, profile })
   }
   return candidates
 }
@@ -116,8 +146,15 @@ async function fetchHeadBlock(
   engine: KisekiEngine,
   chain: string,
   id: JsonRpcId,
+  headCache: Map<string, HeadCacheEntry>,
 ): Promise<{ ok: true; head: number } | { ok: false; response: Response }> {
-  const candidates = buildCandidates(engine, chain, false)
+  const cached = headCache.get(chain)
+  if (cached !== undefined && Date.now() - cached.fetchedAtMs < HEAD_CACHE_TTL_MS) {
+    return { ok: true, head: cached.head }
+  }
+  // Head itself is recent by definition: depth cannot disqualify a
+  // provider from answering eth_blockNumber, so pass head null.
+  const candidates = buildCandidates(engine, chain, null, 0)
   for (const candidate of candidates) {
     if (candidate.adapter.weight() <= 0) continue
     const outcome = await candidate.adapter.attempt(
@@ -134,7 +171,10 @@ async function fetchHeadBlock(
       const entry = outcome.entries[0]
       if (entry !== undefined && entry.ok && typeof entry.result === "string") {
         const head = Number.parseInt(entry.result, 16)
-        if (Number.isSafeInteger(head)) return { ok: true, head }
+        if (Number.isSafeInteger(head)) {
+          headCache.set(chain, { head, fetchedAtMs: Date.now() })
+          return { ok: true, head }
+        }
       }
     }
     if (outcome.kind === "domain_error") {
@@ -164,6 +204,7 @@ async function handleGetLogs(
   chain: string,
   id: JsonRpcId,
   params: unknown[],
+  headCache: Map<string, HeadCacheEntry>,
 ): Promise<Response | null> {
   const filter = params[0]
   if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
@@ -186,12 +227,28 @@ async function handleGetLogs(
   }
   let fromBlock = from.block
   let toBlock = to.block
-  if (fromBlock === "latest" || toBlock === "latest") {
-    const head = await fetchHeadBlock(engine, chain, id)
-    if (!head.ok) return head.response
-    if (fromBlock === "latest") fromBlock = head.head
-    if (toBlock === "latest") toBlock = head.head
+  // Pre-flight, before any upstream call (and before the head fetch,
+  // which would fail -32006 on an uncovered chain and hide this):
+  // no configured provider covers eth_getLogs on this chain at all.
+  // Depth is ignored here (head null) — a provider that covers the
+  // method but whose depth does not reach fromBlock is a different
+  // failure, handled by the dispatcher (-32006), not this check.
+  if (buildCandidates(engine, chain, null, 0).length === 0) {
+    return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
+      chain,
+      method: "eth_getLogs",
+      cap: "method",
+    })
   }
+  // Archive eligibility needs the head: it is judged from how far
+  // fromBlock sits behind the head, not from the range width, so an
+  // old-but-narrow range is not wrongly sent to a non-archive provider.
+  // The head is fetched once and cached for 2s per chain.
+  const headResult = await fetchHeadBlock(engine, chain, id, headCache)
+  if (!headResult.ok) return headResult.response
+  const head = headResult.head
+  if (fromBlock === "latest") fromBlock = head
+  if (toBlock === "latest") toBlock = head
   if (fromBlock > toBlock) {
     return jsonRpcError(id, -32602, "invalid params", {
       chain,
@@ -199,28 +256,14 @@ async function handleGetLogs(
       reason: "fromBlock is after toBlock",
     })
   }
-  // Pre-flight: no configured provider covers eth_getLogs on this chain
-  // at all (archive is not part of this check — a provider that covers
-  // the method but not archive is a different failure, handled by the
-  // dispatcher). No upstream call, no quota charged.
-  if (buildCandidates(engine, chain, false).length === 0) {
-    return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
-      chain,
-      method: "eth_getLogs",
-      cap: "method",
-    })
-  }
-  // Archive when the range reaches more than 128 blocks back from its own
-  // end: for a range ending at head that is exactly the archive boundary,
-  // and for any older range it is conservative (never wrong, only stricter).
-  const needsArchive = toBlock - fromBlock > ARCHIVE_DEPTH_BLOCKS
+  const candidates = buildCandidates(engine, chain, head, fromBlock)
   const result = await dispatchGetLogs({
     chain,
     filter: raw,
     fromBlock,
     toBlock,
-    needsArchive,
-    candidates: buildCandidates(engine, chain, needsArchive),
+    head,
+    candidates,
     timeoutMs: 10_000,
     logger: engine.logger,
   })
@@ -245,6 +288,7 @@ async function handleGetLogs(
 export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
   const app = new Hono()
   const authKeys = buildAuthKeys(config)
+  const headCache = new Map<string, HeadCacheEntry>()
 
   app.get("/healthz", (c) => c.json({ ok: true }))
 
@@ -272,7 +316,7 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
     const id = (request.id ?? null) as JsonRpcId
     const params = Array.isArray(request.params) ? request.params : []
     if (method === "eth_getLogs") {
-      const handled = await handleGetLogs(engine, chain, id, params)
+      const handled = await handleGetLogs(engine, chain, id, params, headCache)
       if (handled !== null) return handled
     }
     const providers = engine.registry.forChain(chain)
@@ -280,7 +324,8 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
       .map((provider) => engine.adapter(provider.name))
       .find((candidate) => {
         if (candidate === undefined) return false
-        return matchesMethod(candidate.capability().methods, method)
+        const capability = candidate.capability()
+        return matchesMethod(capability.methods, method, capability.excludedMethods ?? [])
       })
     if (adapter === undefined) {
       return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {

@@ -1,9 +1,9 @@
 import type { CostTable } from "@kiseki/engine"
 
 /**
- * dRPC compute-unit costs (docs, NOT measured: no CU header or usage
- * endpoint was observed in any of the 182 probes, so nothing here is
- * TERUKUR — see notes/research-notes/drpc-provider.md §7).
+ * dRPC compute-unit costs (from the docs, NOT measured live: no CU header or
+ * usage endpoint was observed in any of the 182 probes, so none of these
+ * values is measured).
  *
  * The docs price most methods at a flat 20 CU, with a few informational
  * methods at 0 CU (`eth_chainId` is the one named in the docs) and a

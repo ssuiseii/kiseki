@@ -1,10 +1,9 @@
 /**
  * Token buckets and the identity-keyed registry that owns them.
  *
- * design.md §5: one apikey = one set of buckets, keyed by `(provider, token)`
- * and SHARED across every chain instance that references the same token
- * (decision #24). Refill is continuous and lazy — computed on read, no timers
- * (design.md §5.2).
+ * One apikey = one set of buckets, keyed by `(provider, token)`
+ * and SHARED across every chain instance that references the same token.
+ * Refill is continuous and lazy — computed on read, no timers.
  *
  * Only the CREDITS are shared. Health (cooldowns: misconfigured / unhealthy /
  * rate_limited) is per pool instance — see `KeyHealthState` below. A 403 on
@@ -19,7 +18,7 @@
 
 export type BucketSpec = {
   capacity: number
-  /** Credits regained per second. Must be > 0 (design.md §15.1 rule 2). */
+  /** Credits regained per second. Must be > 0. */
   refill_per_second: number
 }
 
@@ -41,7 +40,7 @@ export type CooldownReason = "misconfigured" | "unhealthy" | "rate_limited"
 export type KeyHealth = {
   /** Epoch ms until which this key must not be used. */
   cooldownUntilMs: number
-  /** Consecutive 5xx/timeout failures, drives exponential cooldown (§13). */
+  /** Consecutive 5xx/timeout failures, drives the exponential cooldown. */
   consecutiveFailures: number
   /** Reason for the cooldown in effect; undefined when the key is not cooling down. */
   cooldownReason?: CooldownReason
@@ -85,7 +84,7 @@ export class ApiKeyState {
     this.buckets = specs.map((spec) => ({
       capacity: spec.capacity,
       refillPerSecond: spec.refill_per_second,
-      credits: spec.capacity, // restart = full bucket (design.md §5.6)
+      credits: spec.capacity, // restart = full bucket
       lastRefillMs: nowMs,
     }))
   }
@@ -97,7 +96,7 @@ export class ApiKeyState {
   }
 
   /**
-   * design.md §6.2: `headroom = min over buckets(credits / capacity)`, in [0,1].
+   * `headroom = min over buckets(credits / capacity)`, in [0,1].
    * A key with no buckets configured is treated as unconstrained (headroom 1).
    */
   headroom(nowMs: number): number {
@@ -111,7 +110,7 @@ export class ApiKeyState {
     return min < 0 ? 0 : min
   }
 
-  /** Can the CREDIT side serve `cost` right now? All buckets must afford it (§5.5 rule 5). Health (cooldown) is checked separately, per instance. */
+  /** Can the CREDIT side serve `cost` right now? All buckets must afford it. Health (cooldown) is checked separately, per instance. */
   canAffordCredits(cost: number, nowMs: number): boolean {
     for (const bucket of this.buckets) {
       refillInto(bucket, nowMs)
@@ -121,8 +120,8 @@ export class ApiKeyState {
   }
 
   /**
-   * Deduct `cost` from EVERY bucket, synchronously, before the fetch
-   * (design.md §5.5 rules 1 & 3). No refund, ever (rule 4).
+   * Deduct `cost` from EVERY bucket, synchronously, before the fetch.
+   * No refund, ever.
    */
   deduct(cost: number, nowMs: number): void {
     for (const bucket of this.buckets) {
@@ -132,7 +131,7 @@ export class ApiKeyState {
   }
 
   /**
-   * Empty every bucket (design.md §11.2: a 429 drains the key to zero).
+   * Empty every bucket: a 429 drains the key to zero.
    * Shared, so a rate limit seen on one chain blocks the others through
    * their credit check even though the cooldown label is per-instance.
    */
@@ -144,7 +143,7 @@ export class ApiKeyState {
   }
 
   /**
-   * Epoch ms at which the CREDIT side could serve `cost` again (design.md §12.2):
+   * Epoch ms at which the CREDIT side could serve `cost` again:
    * `now + max_b((cost - credits_b) / refill_b)`.
    * Infinity when a bucket can never afford the cost (cost > capacity).
    * The health cooldown is added by the caller, per instance.
@@ -215,7 +214,7 @@ export class KeyHealthState {
     return Math.max(nowMs, this.health.cooldownUntilMs)
   }
 
-  /** Success resets the failure streak (design.md §13). */
+  /** Success resets the failure streak. */
   markSuccess(): void {
     this.health.consecutiveFailures = 0
     // A key that just served is no longer a problem key, so its cooldown label
@@ -225,7 +224,7 @@ export class KeyHealthState {
   }
 
   /**
-   * 429: park this instance's key until `untilMs` (design.md §11.2) — this
+   * 429: park this instance's key until `untilMs` — this
    * is a limit, not sickness, so the cooldown is not exponential. The
    * caller drains the shared buckets first and passes the refill-based
    * estimate (or the upstream's Retry-After) as `untilMs`.
@@ -240,7 +239,7 @@ export class KeyHealthState {
 
   /**
    * 5xx / timeout / connection failure: exponential cooldown
-   * `1s → 2s → … cap 60s` (design.md §13).
+   * `1s → 2s → … cap 60s`.
    *
    * `misconfigured` uses the same ladder but names a different cause: the key
    * (or the URL it was called with) was rejected, which is a configuration
@@ -285,7 +284,7 @@ export class KeyHealthState {
 
 /**
  * Identity-keyed store of `ApiKeyState`. One object per `(provider, token)` for
- * the whole process (design.md §5.4).
+ * the whole process.
  */
 export class BucketRegistry {
   private readonly states = new Map<string, ApiKeyState>()
@@ -346,8 +345,8 @@ export class BucketRegistry {
   }
 
   /**
-   * Drop identities no longer referenced by the config (design.md §19:
-   * "apikey yang dihapus dari config → bucket-nya dibuang").
+   * Drop identities no longer referenced by the config: an apikey removed
+   * from the config has its buckets discarded.
    */
   retain(identities: Iterable<{ provider: string; token: string }>): void {
     const keep = new Set<string>()

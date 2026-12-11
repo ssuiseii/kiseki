@@ -15,12 +15,15 @@ import type { ProviderDefaults, ProviderInstanceDefaults } from "@kiseki/engine"
  * is the provider's single instance on the chain, so the derived name is
  * `bsctrace-bsc`, the same name the full-form example in `kiseki.yaml` uses.
  */
+// BSCTrace serves indexed history for its canonical methods, so its
+// depths are full (it does not serve raw eth_getLogs at all).
 const publicInstance: ProviderInstanceDefaults = {
   suffix: "",
   provider: "bsctrace",
   url_template: "https://bsc-explorer-api.nodereal.io/api",
   methods: ["bsctrace_*"],
-  archive: false,
+  logsDepth: Number.POSITIVE_INFINITY,
+  stateDepth: Number.POSITIVE_INFINITY,
   buckets: [{ capacity: 180, refill_per_second: 3 }],
   costs: { "bsctrace_*": 0 },
   publicKey: true,

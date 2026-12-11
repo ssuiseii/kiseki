@@ -3,7 +3,7 @@ import type { CostTable } from "@kiseki/engine"
 /**
  * Alchemy bills per method × times called inside a batch ("batch | CU of method
  * # times called"), which is exactly the per-item deduction the pool already
- * does (design.md §5.5 rule 2). So `countsBatchAsOne` is deliberately not set.
+ * does. So `countsBatchAsOne` is deliberately not set.
  */
 export const ALCHEMY_CU: CostTable = {
   // 0 CU
@@ -68,7 +68,7 @@ export const ALCHEMY_CU: CostTable = {
   // 500 CU
   txpool_content: 500,
   // Debug API — 40 CU billed (throughput CU is 1000, which we do not model:
-  // the bucket models the billed limit, see design.md §5.2).
+  // the bucket models the billed limit, not the throughput limit).
   debug_dbAncient: 40,
   debug_dbAncients: 40,
   debug_dbGet: 40,
@@ -100,10 +100,9 @@ export const ALCHEMY_CU: CostTable = {
 }
 
 /**
- * Alchemy error signatures on top of the generic table (ARCHITECTURE.md,
- * "6.2 Sinyal mismatch kapabilitas").
+ * Alchemy error signatures on top of the generic table.
  *
- * Facts from `notes/research-notes/alchemy-provider.md` (§3, §5, §6):
+ * Facts measured from live responses:
  *
  *  - Alchemy rejects methods it cannot serve with code `-32600` — NOT `-32601`,
  *    so `isMethodNotFound` alone never catches them. `-32600` does not prove the
@@ -123,8 +122,7 @@ export const ALCHEMY_CU: CostTable = {
  *    every future eth_getLogs — including small ranges — away from Alchemy.
  *    It must yield null (final passthrough / generic fallback decides).
  *  - Domain answers (nonce too low, execution reverted, insufficient funds, …)
- *    are never mismatches: null → untouched passthrough (ARCHITECTURE.md,
- *    "6. Penanganan error").
+ *    are never mismatches: null → untouched passthrough.
  */
 
 /**

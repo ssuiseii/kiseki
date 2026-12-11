@@ -1,9 +1,8 @@
 /**
  * Canonical namespace — ported verbatim from the old Bun repo
  * (`packages/upstream-ankr/src/index.ts`), with imports re-pointed at
- * `@kiseki/engine`. Comments keep their original provenance notes, including
- * references to the old repo's research notes; the code and the provider's
- * real error strings are unchanged.
+ * `@kiseki/engine`. The code and the provider's real error strings are
+ * unchanged.
  */
 
 import {
@@ -21,7 +20,7 @@ import { z } from "zod"
 /* -------------------------------------------------------------------------- */
 
 /**
- * kiseki chain name → Ankr `blockchain` value (plan §2, verified against the
+ * kiseki chain name → Ankr `blockchain` value (verified against the
  * docs and the live endpoint).
  *
  * Note `ethereum → "eth"`: Ankr's `eth` means Ethereum mainnet, and a canonical
@@ -84,7 +83,7 @@ const hexQuantity = z.string().regex(/^0x[0-9a-fA-F]+$/)
 /**
  * Build a canonical token amount from Ankr's `valueRawInteger` + `tokenDecimals`.
  *
- * Two normalisations, both verified against live data (plan/notes-m0.md §5):
+ * Two normalisations, both verified against live data:
  *
  *  1. `valueRawInteger` is decimal, while the canonical `valueRaw` is hex.
  *  2. Ankr's own `value`/`balance` field is NOT always consistent with
@@ -263,7 +262,7 @@ const nonEmpty = (value: string | undefined): string | undefined =>
 /**
  * Resolve the Ankr `blockchain` for a kiseki chain, or `undefined` when the chain
  * is not served. Every `mapRequest` starts here: an unknown chain is invalid
- * params, never a guess (plan §5.3).
+ * params, never a guess.
  */
 const blockchainFor = (chain: string): string | undefined => ANKR_CHAIN_ALIASES[chain]
 
@@ -504,7 +503,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
         blockchain,
         walletAddress: parsed.owner,
         // `filter` must be an ARRAY of { contract: tokenIds } maps — a bare
-        // object is rejected with -32602 (verified live, plan/notes-m0.md §4).
+        // object is rejected with -32602 (verified live).
         ...(parsed.contract === undefined ? {} : { filter: [{ [parsed.contract]: [] }] }),
         ...(parsed.pageSize === undefined ? {} : { pageSize: parsed.pageSize }),
         ...(parsed.nextPage === undefined || parsed.nextPage === null

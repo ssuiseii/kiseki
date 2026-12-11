@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest"
 import {
+  DensityHistory,
+  LatencyTracker,
   dispatchGetLogs,
+  filterFingerprint,
   silentLogger,
   type ChunkCandidate,
   type MethodLimitProfile,
@@ -11,7 +14,8 @@ import { ALCHEMY_LIMITS } from "../../providers/alchemy/src/limits.js"
 import { ankrLimits } from "../../providers/ankr/src/limits.js"
 
 const alchemyProfile = ALCHEMY_LIMITS[0]!
-const ankrProfile = ankrLimits(false)[0]!
+const FULL = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
+const ankrProfile = ankrLimits(FULL)[0]!
 
 type FakeBehaviour = (params: Record<string, unknown>) => ProviderOutcome
 
@@ -31,6 +35,22 @@ const logsFor = (from: number, to: number): unknown[] => {
   return logs
 }
 
+/** Two logs per block (logIndex 0x0 and 0x1), for early-abort tests. */
+const logsFor2 = (from: number, to: number): unknown[] => {
+  const logs: unknown[] = []
+  for (let block = from; block <= to; block += 1) {
+    for (let i = 0; i < 2; i += 1) {
+      logs.push({
+        blockNumber: hexBlock(block),
+        logIndex: `0x${i}`,
+        transactionHash: `0x${(block * 2 + i).toString(16).padStart(64, "0")}`,
+        address: "0x0000000000000000000000000000000000000001",
+      })
+    }
+  }
+  return logs
+}
+
 const makeAdapter = (
   name: string,
   behaviour: FakeBehaviour,
@@ -40,7 +60,7 @@ const makeAdapter = (
   const adapter: ProviderAdapter = {
     name,
     provider: name,
-    capability: () => ({ methods: ["eth_*"], archive: true }),
+    capability: () => ({ methods: ["eth_*"], logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }),
     limits: () => [],
     weight: () => (typeof opts.weight === "function" ? opts.weight() : (opts.weight ?? 1)),
     earliestReadyAt: () =>
@@ -87,21 +107,11 @@ const chunkRanges = (calls: Record<string, unknown>[][]): [number, number][] =>
     ] as [number, number])
     .sort((a, b) => a[0] - b[0])
 
-const tenChunksOfTen = [
-  [0, 9],
-  [10, 19],
-  [20, 29],
-  [30, 39],
-  [40, 49],
-  [50, 59],
-  [60, 69],
-  [70, 79],
-  [80, 89],
-  [90, 99],
-] as [number, number][]
-
 describe("dispatchGetLogs", () => {
-  test("100 unfiltered blocks fan out into exactly 10 chunks of 10 blocks", async () => {
+  test("100 unfiltered blocks on base: one cold-probe chunk covers the range", async () => {
+    // Fase A: no history → one probe chunk (min(100 blocks, range)) to the
+    // widest ready provider; it returns 1 log/block, so the estimate
+    // (100 logs) passes and the probe itself is the whole answer.
     const { adapter, calls } = makeAdapter("alchemy", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
@@ -109,6 +119,7 @@ describe("dispatchGetLogs", () => {
     })
     const result = await dispatchGetLogs({
       ...base,
+      chain: "base",
       filter: {},
       candidates: [candidate("alchemy", adapter, alchemyProfile)],
       concurrency: 4,
@@ -118,13 +129,11 @@ describe("dispatchGetLogs", () => {
     expect(result.logs).toHaveLength(100)
     expect((result.logs[0] as { blockNumber: string }).blockNumber).toBe("0x0")
     expect((result.logs[99] as { blockNumber: string }).blockNumber).toBe("0x63")
-    expect(calls).toHaveLength(10)
-    expect(chunkRanges(calls)).toEqual(tenChunksOfTen)
+    expect(calls).toHaveLength(1)
+    expect(chunkRanges(calls)).toEqual([[0, 99]])
   })
 
-  test("100 filtered blocks fan out into exactly 10 chunks of 10 blocks", async () => {
-    // Ankr's profile would allow far wider chunks (10,000 results /
-    // density); the fixed 10-block cap applies to it too.
+  test("100 filtered blocks: one cold-probe chunk covers the range", async () => {
     const { adapter, calls } = makeAdapter("ankr", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
@@ -140,8 +149,8 @@ describe("dispatchGetLogs", () => {
     if (!result.ok) return
     expect(result.logs).toHaveLength(100)
     expect((result.logs[99] as { blockNumber: string }).blockNumber).toBe("0x63")
-    expect(calls).toHaveLength(10)
-    expect(chunkRanges(calls)).toEqual(tenChunksOfTen)
+    expect(calls).toHaveLength(1)
+    expect(chunkRanges(calls)).toEqual([[0, 99]])
   })
 
   test("a limit error splits the chunk and the halves succeed", async () => {
@@ -174,7 +183,8 @@ describe("dispatchGetLogs", () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.logs).toHaveLength(20)
-    expect(attempts).toBeGreaterThan(2)
+    // Probe (1) + two 10-block chunks (2) + four 5-block halves (4).
+    expect(attempts).toBe(7)
   })
 
   test("a rate-limited chunk fails over to the next ready provider", async () => {
@@ -301,7 +311,7 @@ describe("dispatchGetLogs", () => {
     expect(slept).toBe(0)
   })
 
-  test("101 unfiltered blocks fail pre-flight with -32602, no calls made", async () => {
+  test("101 unfiltered blocks on ethereum fail pre-flight with -32602, no calls made", async () => {
     const { adapter, calls } = makeAdapter("alchemy", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
@@ -327,14 +337,14 @@ describe("dispatchGetLogs", () => {
     expect(data).toEqual({
       reason: "range_too_large",
       rangeBlocks: 101,
-      maxBlocks: 100,
+      maxBlocks: 50,
       maxLogs: 100_000,
       maxCalls: 100,
     })
     expect(calls).toHaveLength(0)
   })
 
-  test("101 filtered blocks fail pre-flight with -32602, no calls made", async () => {
+  test("10,001 filtered blocks fail pre-flight with -32602, no calls made", async () => {
     const { adapter, calls } = makeAdapter("ankr", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
@@ -344,7 +354,7 @@ describe("dispatchGetLogs", () => {
       ...base,
       filter: { topics: ["0x0000000000000000000000000000000000000000000000000000000000000001"] },
       fromBlock: 0,
-      toBlock: 100,
+      toBlock: 10_000,
       candidates: [candidate("ankr", adapter, ankrProfile)],
     })
     expect(result.ok).toBe(false)
@@ -359,8 +369,8 @@ describe("dispatchGetLogs", () => {
     }
     expect(data).toEqual({
       reason: "range_too_large",
-      rangeBlocks: 101,
-      maxBlocks: 100,
+      rangeBlocks: 10_001,
+      maxBlocks: 10_000,
       maxLogs: 100_000,
       maxCalls: 100,
     })
@@ -368,15 +378,31 @@ describe("dispatchGetLogs", () => {
   })
 
   test("call budget exceeded fails pre-flight with -32602", async () => {
-    const { adapter, calls } = makeAdapter("alchemy", (params) => {
+    const { adapter, calls } = makeAdapter("ankr", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
+      if (to - from + 1 > 5) {
+        return {
+          kind: "domain_error",
+          entries: [
+            {
+              originalIndex: 0,
+              ok: false,
+              error: { code: -32200, message: "query exceeds max results 10000" },
+              final: true,
+            },
+          ],
+        }
+      }
       return successWith(logsFor(from, to))
     })
     const result = await dispatchGetLogs({
       ...base,
+      // Filtered: the unfiltered ethereum ceiling (50 blocks) must not
+      // be what rejects this — the call budget must.
+      filter: { address: "0x0000000000000000000000000000000000000001" },
       toBlock: 99,
-      candidates: [candidate("alchemy", adapter, alchemyProfile)],
+      candidates: [candidate("ankr", adapter, ankrProfile)],
       maxCalls: 3,
     })
     expect(result.ok).toBe(false)
@@ -387,6 +413,140 @@ describe("dispatchGetLogs", () => {
     // 100 blocks at 10 blocks per chunk need 10 calls.
     expect(data.callsNeeded).toBe(10)
     expect(data.maxCalls).toBe(3)
+    // The cold probe spent 1 call before planning hit the budget.
+    expect(calls).toHaveLength(1)
+  })
+
+  test("pre-flight log ceiling with history rejects before any call", async () => {
+    const filter = { address: "0x0000000000000000000000000000000000000001" }
+    const history = new DensityHistory()
+    history.record(filterFingerprint("ethereum", filter), 200)
+    const { adapter, calls } = makeAdapter("ankr", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 999,
+      candidates: [candidate("ankr", adapter, ankrProfile)],
+      densityHistory: history,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(-32602)
+    const data = result.error.data as { reason: string; source: string; estimatedLogs: number }
+    expect(data.reason).toBe("log_ceiling_exceeded")
+    expect(data.source).toBe("history")
+    expect(data.estimatedLogs).toBe(200_000)
     expect(calls).toHaveLength(0)
+  })
+
+  test("early abort stops after the first chunk when density jumps", async () => {
+    // History says 0.1 logs/block (estimate 10 logs, passes pre-flight),
+    // but the chunks actually return 2 logs/block: after the first
+    // 10-block chunk, 20 + 90 × 2 = 200 > maxLogs 150 → fail fast.
+    const filter = { address: "0x0000000000000000000000000000000000000001" }
+    const history = new DensityHistory()
+    history.record(filterFingerprint("ethereum", filter), 0.1)
+    const { adapter, calls } = makeAdapter("alchemy", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor2(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 99,
+      candidates: [candidate("alchemy", adapter, alchemyProfile)],
+      densityHistory: history,
+      maxLogs: 150,
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(-32602)
+    const data = result.error.data as { reason: string; source: string }
+    expect(data.reason).toBe("log_ceiling_exceeded")
+    expect(data.source).toBe("early_abort")
+    expect(calls).toHaveLength(1)
+  })
+
+  test("5% rule: a narrow provider is excluded from initial scheduling", async () => {
+    // 1,000 filtered blocks: Alchemy's 10-block width is under 5% of the
+    // range, Ankr's density-sized width is far above it — so only Ankr
+    // is scheduled, Alchemy stays as fallback and is never called.
+    const filter = { address: "0x0000000000000000000000000000000000000001" }
+    const history = new DensityHistory()
+    history.record(filterFingerprint("ethereum", filter), 1)
+    const narrow = makeAdapter("alchemy", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const wide = makeAdapter("ankr", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 999,
+      candidates: [
+        candidate("alchemy", narrow.adapter, alchemyProfile),
+        candidate("ankr", wide.adapter, ankrProfile),
+      ],
+      densityHistory: history,
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(1000)
+    expect(wide.calls).toHaveLength(1)
+    expect(narrow.calls).toHaveLength(0)
+  })
+
+  test("latency scoring: the faster provider is picked first", async () => {
+    const filter = { address: "0x0000000000000000000000000000000000000001" }
+    const history = new DensityHistory()
+    history.record(filterFingerprint("ethereum", filter), 1)
+    const tracker = new LatencyTracker()
+    // Slow: 500 ms for 10 logs = 50 ms/log. Fast: 100 ms for 100 logs
+    // = 1 ms/log. Neither is slow enough to trigger a cooldown.
+    tracker.record({ chain: "ethereum", provider: "slow", method: "eth_getLogs" }, 500, 10, 10, 0)
+    tracker.record({ chain: "ethereum", provider: "fast", method: "eth_getLogs" }, 100, 100, 10, 0)
+    const slow = makeAdapter("slow", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const fast = makeAdapter("fast", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 9,
+      candidates: [
+        candidate("slow", slow.adapter, ankrProfile),
+        candidate("fast", fast.adapter, ankrProfile),
+      ],
+      densityHistory: history,
+      latencyTracker: tracker,
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(10)
+    expect(fast.calls).toHaveLength(1)
+    expect(slow.calls).toHaveLength(0)
   })
 })

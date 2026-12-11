@@ -419,23 +419,30 @@ describe("Ankr defaults", () => {
     }
   })
 
-  test("node archive is true for ethereum/base/bsc/polygon, false for arbitrum/optimism (measured 2026-12-10)", () => {
+  test("node archive depths: full for ethereum/base/bsc/polygon, 100k for arbitrum, null for optimism (measured 2026-12-10)", () => {
     for (const chain of ["ethereum", "base", "bsc", "polygon"] as const) {
-      expect(defaults.chains[chain]![1]!.archive).toBe(true)
+      expect(defaults.chains[chain]![1]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+      expect(defaults.chains[chain]![1]!.stateDepth).toBe(Number.POSITIVE_INFINITY)
     }
-    expect(defaults.chains["arbitrum"]![1]!.archive).toBe(false)
-    expect(defaults.chains["optimism"]![1]!.archive).toBe(false)
+    // Arbitrum: state measured to head-100k; logs assumed the same.
+    expect(defaults.chains["arbitrum"]![1]!.logsDepth).toBe(100_000)
+    expect(defaults.chains["arbitrum"]![1]!.stateDepth).toBe(100_000)
+    // Optimism: unmeasured — null depths, never route history here.
+    expect(defaults.chains["optimism"]![1]!.logsDepth).toBeNull()
+    expect(defaults.chains["optimism"]![1]!.stateDepth).toBeNull()
   })
 
-  test("Advanced API instances stay archive: false (unmeasured)", () => {
+  test("Advanced API instances declare full depths (indexed history, unmeasured assumption)", () => {
     for (const chain of ["ethereum", "base", "bsc", "polygon", "arbitrum", "optimism"] as const) {
-      expect(defaults.chains[chain]![0]!.archive).toBe(false)
+      expect(defaults.chains[chain]![0]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+      expect(defaults.chains[chain]![0]!.stateDepth).toBe(Number.POSITIVE_INFINITY)
     }
   })
 
-  test("the eth_getLogs profile follows each instance's own archive flag", () => {
-    expect(ankrLimits(true)[0]!.archive).toBe(true)
-    expect(ankrLimits(false)[0]!.archive).toBe(false)
-    expect(ankrLimits(true)[0]!.maxResults).toBe(10000)
+  test("the eth_getLogs profile follows each instance's own archive depths", () => {
+    const full = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
+    expect(ankrLimits(full)[0]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(ankrLimits({ logsDepth: 100_000, stateDepth: 100_000 })[0]!.logsDepth).toBe(100_000)
+    expect(ankrLimits(full)[0]!.maxResults).toBe(10000)
   })
 })

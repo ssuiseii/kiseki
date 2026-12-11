@@ -79,13 +79,25 @@ export type { DefaultsIndex } from "./adapter-registry.js"
 export { ProviderRegistry } from "./provider-registry.js"
 export { KisekiEngine } from "./service.js"
 
-export type { LimitErrorMatcher, LimitKind, MethodLimitProfile } from "./limits.js"
-export { limitKindFor, matchGenericLimitError } from "./limits.js"
+export type { ArchiveDepth, LimitErrorMatcher, LimitKind, MethodLimitProfile } from "./limits.js"
+export {
+  DEFAULT_UNMEASURED_DEPTH,
+  isDepthEligible,
+  limitKindFor,
+  matchGenericLimitError,
+} from "./limits.js"
+
+export type { DensitySample } from "./density.js"
+export { DensityHistory, filterFingerprint } from "./density.js"
+
+export type { LatencyKey } from "./latency.js"
+export { LATENCY_BACKOFF_MS, LatencyTracker, SLOW_LATENCY_MULTIPLE } from "./latency.js"
 
 export type { LogChunk, PlanGetLogsInput, PlanGetLogsResult } from "./planner.js"
 export {
   DEFAULT_INITIAL_CHUNK_BLOCKS,
-  GETLOGS_CHUNK_BLOCKS,
+  DENSITY_SAFETY_FACTOR,
+  MAX_CHUNK_BLOCKS,
   UNKNOWN_RANGE_LIMIT_CHUNK_CAP,
   planGetLogs,
 } from "./planner.js"
@@ -94,8 +106,13 @@ export { mergeLogs, mergeLogsChecked } from "./merger.js"
 export type { LogEntry, MergeLogsResult } from "./merger.js"
 
 export {
-  dispatchGetLogs,
   DEFAULT_MAX_BLOCKS,
+  DEFAULT_UNFILTERED_MAX_BLOCKS,
+  FILTERED_MAX_BLOCKS,
+  UNFILTERED_MAX_BLOCKS,
+  dispatchGetLogs,
+  isFiltered,
+  maxBlocksFor,
 } from "./dispatcher.js"
 export type { ChunkCandidate, DispatchGetLogsOptions, DispatchGetLogsResult } from "./dispatcher.js"
 export type { EngineConfig } from "./service.js"
@@ -146,6 +163,7 @@ export {
 export type { AdapterHooks, ApikeyPoolOptions, OutboundItem, PoolKey, PoolObserver } from "./pool/index.js"
 export { ApikeyPool, buildBody, createPoolAdapter } from "./pool/index.js"
 
+export type { ArchiveNeed } from "./methods.js"
 export {
   capabilityCovers,
   isValidMethodPattern,

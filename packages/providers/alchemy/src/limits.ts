@@ -18,7 +18,9 @@ export const ALCHEMY_LIMITS: readonly MethodLimitProfile[] = [
     method: "eth_getLogs",
     maxBlockRange: 10,
     maxResults: null,
-    archive: true,
+    // Full archive on all measured chains (BSC: docs only, unmeasured).
+    logsDepth: Number.POSITIVE_INFINITY,
+    stateDepth: Number.POSITIVE_INFINITY,
     matchLimitError: (error) =>
       error.code === -32600 && /up to a 10 block range/i.test(error.message)
         ? "block_range"

@@ -2,7 +2,7 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
 
 /**
  * Ankr codes and messages that PROVE the instance cannot serve the method
- * (recorded from live responses, plan/notes-m0.md §3):
+ * (recorded from live responses):
  *
  *  - `-32601` — `"the method X does not exist/is not available"` (multichain) or
  *    `"Method not found"` (per-chain). Already covered by the generic table;
@@ -12,7 +12,7 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
  *    This is the only real plan/entitlement gate observed.
  *
  * Everything else MUST stay `null` so the generic table (or the final
- * passthrough, decision #36) handles it. In particular:
+ * passthrough) handles it. In particular:
  *
  *  - `-32602` invalid params (`invalid blockchain name`, wrong `filter` type) is
  *    a CLIENT error. Matching it as `method` would regroup the item and burn
@@ -22,9 +22,9 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
  *    engine before any matcher runs.
  *  - `execution reverted`, `nonce too low`, … are domain answers.
  *
- * The guide's illustrative `/method not allowed for your (plan|tier)|upgrade your
- * plan/` is deliberately NOT used: no such message was observed, and an
- * unverified pattern here would be actively harmful.
+ * An illustrative pattern such as `/method not allowed for your (plan|tier)|
+ * upgrade your plan/` is deliberately NOT used: no such message was observed,
+ * and an unverified pattern here would be actively harmful.
  */
 const METHOD_DISABLED_CODE = -32075
 
@@ -41,7 +41,7 @@ export const matchAnkrCapability: CapabilityErrorMatcher = (error) => {
 /* -------------------------------------------------------------------------- */
 
 /**
- * kiseki chain name → Ankr `blockchain` value (plan §2, verified against the
+ * kiseki chain name → Ankr `blockchain` value (verified against the
  * docs and the live endpoint).
  *
  * Note `ethereum → "eth"`: Ankr's `eth` means Ethereum mainnet, and a canonical

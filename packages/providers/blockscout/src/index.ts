@@ -74,7 +74,9 @@ export const BlockscoutProvider = {
                 buckets: instance.buckets,
               })),
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           ...(instance.costs === undefined ? {} : { costs: instance.costs }),
           ...(instance.counts_batch_as_one_request === undefined
             ? {}
@@ -95,7 +97,9 @@ export const BlockscoutProvider = {
           packageName: "@kiseki/blockscout",
           chains: [chain],
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           limits: BLOCKSCOUT_LIMITS,
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,

@@ -1,5 +1,5 @@
 /**
- * Two-layer cost table (design.md §5.3):
+ * Two-layer cost table:
  *
  *   cost(method, upstream) = override_provider[method]
  *                          ?? default_global[method | prefix]
@@ -52,8 +52,8 @@ const toTable = (table: CostTable | undefined): CostTable | undefined => {
  * Resolve a method against ordered layers: the first layer that knows the method
  * wins, and only when no layer does does the implicit cost of 1 apply.
  *
- * Layers are tried whole, not per key. That matters for the precedence rules in
- * design.md §5.3: an instance override of `trace_*` must beat a provider default
+ * Layers are tried whole, not per key. That matters for the precedence rules:
+ * an instance override of `trace_*` must beat a provider default
  * of `trace_block`, which a plain map merge (exact beats prefix) would invert.
  */
 export const buildLayeredCostResolver = (

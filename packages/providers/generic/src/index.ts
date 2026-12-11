@@ -2,8 +2,13 @@
  * `@kiseki/generic` — config-driven fallback provider.
  *
  * No cost table, no capability signature, no defaults: everything comes
- * from its Config (url_template, methods, archive, buckets). It still
- * registers with the engine registry, so the global rules apply to it too.
+ * from its Config (url_template, methods, archive depths, buckets). It
+ * still registers with the engine registry, so the global rules apply
+ * to it too.
+ *
+ * Archive depths: a number is at most that many blocks back
+ * from head, `"full"` is genesis, `null`/absent is the unmeasured
+ * default of 128 blocks.
  */
 
 import { createHash } from "node:crypto"
@@ -17,12 +22,24 @@ import { GENERIC_COSTS } from "./costs.js"
 import { GENERIC_LIMITS } from "./limits.js"
 import { matchGenericCapability } from "./errors.js"
 
+const depthSchema = z
+  .union([z.literal("full"), z.number().int().nonnegative(), z.null()])
+  .optional()
+
+const toDepth = (value: "full" | number | null | undefined): number | null => {
+  if (value === "full") return Number.POSITIVE_INFINITY
+  if (typeof value === "number") return value
+  return 128
+}
+
 export const Config = z.object({
   apikeys: z.array(z.string().min(1)).min(1),
   chains: z.array(z.string().min(1)).min(1),
   url_template: z.string().min(1),
   methods: z.array(z.string().min(1)).min(1),
-  archive: z.boolean().default(false),
+  excluded_methods: z.array(z.string().min(1)).optional(),
+  logs_depth: depthSchema,
+  state_depth: depthSchema,
   timeout_ms: z.number().int().positive().optional(),
 })
 
@@ -53,7 +70,11 @@ export const GenericProvider = {
           buckets: [{ capacity: 100, refill_per_second: 10 }],
         })),
         methods: config.methods,
-        archive: config.archive,
+        ...(config.excluded_methods === undefined
+          ? {}
+          : { excludedMethods: config.excluded_methods }),
+        logsDepth: toDepth(config.logs_depth),
+        stateDepth: toDepth(config.state_depth),
         ...(config.timeout_ms === undefined ? {} : { timeout_ms: config.timeout_ms }),
       }
       const adapter = createPoolAdapter(cfg, deps, {
@@ -68,7 +89,11 @@ export const GenericProvider = {
         packageName: "@kiseki/generic",
         chains: [chain],
         methods: config.methods,
-        archive: config.archive,
+        ...(config.excluded_methods === undefined
+          ? {}
+          : { excludedMethods: config.excluded_methods }),
+        logsDepth: toDepth(config.logs_depth),
+        stateDepth: toDepth(config.state_depth),
         limits: GENERIC_LIMITS,
         apikeys: cfg.apikeys.map((key) => ({
           label: key.label,

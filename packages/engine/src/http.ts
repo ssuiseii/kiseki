@@ -1,6 +1,6 @@
 /**
  * HTTP transport for one attempt: POST a JSON body, get text back, with a
- * per-attempt timeout via `AbortSignal.timeout()` (design.md §14).
+ * per-attempt timeout via `AbortSignal.timeout()`.
  *
  * Kept deliberately dumb — classification lives in `result.ts` so that the
  * taxonomy logic is testable without any network at all.
@@ -15,8 +15,8 @@ export type PostJsonOk = {
 }
 
 /**
- * Transport-level failure. `reachedNode` distinguishes the sendRaw cases
- * (design.md §11.3): a connection that was never established is a clear
+ * Transport-level failure. `reachedNode` distinguishes the sendRaw cases:
+ * a connection that was never established is a clear
  * pre-broadcast failure, while a timeout/reset/5xx is ambiguous.
  */
 export type PostJsonFailure = {
@@ -134,7 +134,7 @@ export async function postJson(options: PostJsonOptions): Promise<PostJsonResult
 
 /**
  * GET one URL and read the whole body as text, with the same per-attempt timeout,
- * cancellation and failure taxonomy as `postJson` (design.md §14).
+ * cancellation and failure taxonomy as `postJson`.
  *
  * The body is read inside the same try block: a response that is cut off
  * mid-body (truncated read) is a transport failure, never a partial answer.

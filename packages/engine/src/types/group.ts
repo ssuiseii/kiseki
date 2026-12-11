@@ -1,22 +1,22 @@
 /**
  * Group shapes handed from the router (level 1) to an upstream adapter
- * (level 2). See design.md §7.1 and implementation.md §2.
+ * (level 2): a batch of items for one chain, routed to one provider.
  */
 
 import type { JsonRpcId } from "./jsonrpc.js"
 import type { Logger } from "./logger.js"
 
 export type GroupItem = {
-  /** Index in the client's original request array — the merge key (invariant #4). */
+  /** Index in the client's original request array — the merge key. */
   originalIndex: number
   id: JsonRpcId
   method: string
   params: unknown[]
   /**
-   * Whether the classifier judged this item to touch historical state
-   * (design.md §9.1). Carried internally: it only widens the capability-mismatch
-   * signature ("block not found" is a mismatch for historical queries only,
-   * design.md §8.3 / decision #35). Not part of the public taxonomy.
+   * Whether the classifier judged this item to touch historical state.
+   * Carried internally: it only widens the capability-mismatch
+   * signature ("block not found" is a mismatch for historical queries only).
+   * Not part of the public taxonomy.
    */
   historical: boolean
 }
@@ -26,12 +26,13 @@ export type Group = {
   items: GroupItem[]
   needsArchive: boolean
   idempotency: "READ" | "NON_IDEMPOTENT"
-  /** Timeout for one attempt, from the classifier (design.md §14). */
+  /** Timeout for one attempt, from the classifier. */
   timeoutMs: number
   /**
    * Provider flag `counts_batch_as_one_request`. A group spans several candidate
-   * upstreams, so this is only a hint: the adapter's own instance config wins
-   * (design.md §5.5 rule 2).
+   * upstreams, so this is only a hint: the adapter's own instance config wins —
+   * a provider that bills per HTTP call charges the single most expensive item,
+   * not the sum.
    */
   countsBatchAsOne?: boolean
 }

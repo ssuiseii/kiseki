@@ -8,7 +8,7 @@
  * engine code change. If you are about to write `if (provider === ...)`
  * in this package, stop: the profile is the place for that fact.
  *
- * Measured values only (research notes, 24 Nov 2026). Anything unmeasured
+ * Measured values only (24 Nov 2026). Anything unmeasured
  * is `null` (unknown), never an invented number:
  *
  *  - Alchemy `eth_getLogs`: max 10 blocks inclusive (TERUKUR), no observed
@@ -22,7 +22,7 @@
  *    (`-32062 "Block range is too large"`: 7,000 blocks failed at one
  *    start, 10,000 passed at an older start), so `maxBlockRange` is `null`
  *    and `unknownRangeLimit` is true — the planner caps density-derived
- *    chunks at the research note's conservative bound (1,000 blocks,
+ *    chunks at a conservative bound (1,000 blocks,
  *    which passed on all chains) instead of trusting any threshold.
  */
 
@@ -41,6 +41,40 @@ export type LimitKind = "block_range" | "result_count"
 export type LimitErrorMatcher = (error: JsonRpcError) => LimitKind | null
 
 /**
+ * Archive depth: how far back from head this provider can serve a
+ * historical range for the method. Archive is
+ * NOT a boolean — it differs per provider, per chain, and per data type
+ * (logs vs state), so a single flag misclassifies either way.
+ *
+ *  - `Infinity` = genesis (full archive).
+ *  - a number = sliding window: at most that many blocks back from head.
+ *  - `null` = unknown / unserved: never route a historical range there
+ *    until it is measured.
+ *
+ * (The adapter's capability carries the same pair at the instance level;
+ * the profile repeats it so the planner can read the limit and the
+ * archive capability from one declaration.)
+ */
+export type ArchiveDepth = number | null
+
+export const DEFAULT_UNMEASURED_DEPTH = 128
+
+/**
+ * Whether a provider with this depth can serve `fromBlock` when the
+ * chain head is `head`. `null` depth is eligible only for a recent
+ * range (within the unmeasured default), never for old history.
+ */
+export const isDepthEligible = (
+  depth: ArchiveDepth,
+  head: number | null,
+  fromBlock: number,
+): boolean => {
+  if (head === null) return true
+  if (depth === null) return head - fromBlock <= DEFAULT_UNMEASURED_DEPTH
+  return head - fromBlock <= depth
+}
+
+/**
  * One method's declared limits, as exported by the provider package that
  * serves it. `null` means "no observed limit / unknown", never "zero".
  */
@@ -51,13 +85,10 @@ export type MethodLimitProfile = {
   maxBlockRange: number | null
   /** Maximum results of one call, or `null` when unknown. */
   maxResults: number | null
-  /**
-   * Whether this provider can serve historical ranges for the method.
-   * (The adapter's capability `archive` flag is the same fact at the
-   * instance level; the profile repeats it so the planner can read the
-   * limit and the archive capability from one declaration.)
-   */
-  archive: boolean
+  /** Archive depth for `eth_getLogs` (logs data). See `ArchiveDepth`. */
+  logsDepth: ArchiveDepth
+  /** Archive depth for state methods (`eth_getBalance`, `eth_call`, …). */
+  stateDepth: ArchiveDepth
   /**
    * True when the provider is known to have a block-range limit whose
    * threshold is NOT consistent (Ankr `-32062`): the planner must cap
@@ -70,8 +101,8 @@ export type MethodLimitProfile = {
 
 /**
  * Generic limit matcher, used when a profile declares no matcher of its
- * own. It only recognises error shapes recorded verbatim in the research
- * notes — never a guessed message:
+ * own. It only recognises error shapes recorded verbatim from live
+ * measurement — never a guessed message:
  *
  *  - `-32200` "query exceeds max results 10000, ..." → `result_count`
  *  - `-32062` "Block range is too large" → `block_range`

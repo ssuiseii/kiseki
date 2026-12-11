@@ -1,6 +1,6 @@
 /**
- * Package-name → factory map, populated once by the composition root
- * (decision #37). Contains no routing logic by design.
+ * Package-name → factory map, populated once by the composition root.
+ * Contains no routing logic by design.
  */
 
 import type { AdapterFactory } from "./adapter.js"

@@ -4,8 +4,8 @@
  * A method no configured provider covers on the chain is rejected with
  * -32601 ("method not supported by any configured upstream",
  * data {chain, method, cap: "method"}) before any upstream call and
- * before any quota is charged (Bun repo, confirmed 6 Dec 2026;
- * docs/errors.md). -32006 stays for providers that cover the method
+ * before any quota is charged (Bun repo, confirmed 6 Dec 2026).
+ * -32006 stays for providers that cover the method
  * but are all sick, unsupported, or down — retryable, unlike -32601.
  */
 
@@ -30,7 +30,7 @@ function makeEngine(behaviour: AttemptBehaviour = "success"): {
   const adapter: ProviderAdapter = {
     name: "fake-ethereum-node",
     provider: "fake",
-    capability: () => ({ methods: ["eth_*"], archive: true }),
+    capability: () => ({ methods: ["eth_*"], logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }),
     limits: () => [],
     weight: () => 1,
     earliestReadyAt: () => 0,
@@ -65,7 +65,8 @@ function makeEngine(behaviour: AttemptBehaviour = "success"): {
     packageName: "@kiseki/fake",
     chains: ["ethereum"],
     methods: ["eth_*"],
-    archive: true,
+    logsDepth: Number.POSITIVE_INFINITY,
+    stateDepth: Number.POSITIVE_INFINITY,
     apikeys: [{ label: "a", identityDigest: "0".repeat(64) }],
   })
   engine.registerAdapter("fake-ethereum-node", adapter)
@@ -184,6 +185,8 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.result).toEqual([])
-    expect(attempts()).toBe(1)
+    // Two attempts: one eth_blockNumber for the head (the archive-depth
+    // check, cached 2s per chain), one eth_getLogs dispatch.
+    expect(attempts()).toBe(2)
   })
 })

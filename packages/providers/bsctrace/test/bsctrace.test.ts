@@ -444,7 +444,8 @@ describe("BSCTrace translations", () => {
       url_template: "https://example.invalid/api",
       apikeys: [{ token: "public", label: "a", buckets: [{ capacity: 100, refill_per_second: 100 }] }],
       methods: ["bsctrace_*"],
-      archive: false,
+      logsDepth: 128,
+  stateDepth: 128,
     }
     const adapter = createPoolAdapter(cfg, makeTestDeps(fetchImpl), {
       costs: BSCTRACE_COSTS,
@@ -571,7 +572,8 @@ describe("BSCTrace translations", () => {
       url_template: "https://example.invalid/api",
       apikeys: [{ token: "public", label: "a", buckets: [{ capacity: 100, refill_per_second: 100 }] }],
       methods: ["bsctrace_*"],
-      archive: false,
+      logsDepth: 128,
+  stateDepth: 128,
     }
     const adapter = createPoolAdapter(cfg, makeTestDeps(fetchImpl), {
       costs: BSCTRACE_COSTS,

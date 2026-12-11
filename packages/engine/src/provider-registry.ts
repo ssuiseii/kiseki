@@ -37,7 +37,9 @@ export type ProviderRegistration = {
   packageName: string
   chains: string[]
   methods: string[]
-  archive: boolean
+  excludedMethods?: string[]
+  logsDepth: number | null
+  stateDepth: number | null
   apikeys: RegisteredApikey[]
   /**
    * Method limit profiles declared by this provider (limits.ts), stored
@@ -62,7 +64,8 @@ export class ProviderRegistry {
   }
 
   register(registration: ProviderRegistration): RegisteredProvider {
-    const { name, provider, packageName, chains, methods, archive, apikeys, limits } = registration
+    const { name, provider, packageName, chains, methods, excludedMethods, logsDepth, stateDepth, apikeys, limits } =
+      registration
     if (this.providers.has(name)) {
       throw new Error(`provider already registered: ${name} (from ${packageName})`)
     }
@@ -96,7 +99,9 @@ export class ProviderRegistry {
       packageName,
       chains: [...chains],
       methods: [...methods],
-      archive,
+      ...(excludedMethods === undefined ? {} : { excludedMethods: [...excludedMethods] }),
+      logsDepth,
+      stateDepth,
       apikeys: apikeys.map((key) => ({ ...key })),
       ...(limits === undefined ? {} : { limits: [...limits] }),
       registeredAtMs: Date.now(),

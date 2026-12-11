@@ -14,8 +14,7 @@ export type AdapterHooks = {
   matchCapability?: CapabilityErrorMatcher
   /**
    * Provider default cost table. It is the OUTERMOST layer: an instance's config
-   * `costs:` overrides it (design.md §15 "CU asli (override)"), and only then do
-   * the global `defaults.costs` apply (design.md §5.3).
+   * `costs:` overrides it, and only then do the global `defaults.costs` apply.
    */
   costs?: CostTable
   headers?(token: string): Record<string, string>
@@ -37,20 +36,19 @@ export type AdapterHooks = {
 
 /**
  * Build an `ProviderAdapter` from a pool plus the provider's thin hooks.
- * Provider packages call this; the pool engine itself stays provider-agnostic
- * (design.md §7.3).
+ * Provider packages call this; the pool engine itself stays provider-agnostic.
  */
 export const createPoolAdapter = (
   cfg: ProviderInstanceConfig,
   deps: CoreDeps,
   hooks: AdapterHooks = {},
 ): ProviderAdapter => {
-  // design.md §5.3: instance override ?? provider default ?? global default ?? 1.
+  // Cost precedence: instance override ?? provider default ?? global default ?? 1.
   const costFor = buildLayeredCostResolver([cfg.costs, hooks.costs, deps.globalCosts])
   const countsBatchAsOne =
     cfg.counts_batch_as_one_request ?? hooks.countsBatchAsOne ?? false
   // A provider hook wins for its own instance; the process-wide seam is the
-  // fallback (design.md §18.1: level-2 attempts must be observable).
+  // fallback, so level-2 attempts stay observable.
   const observer = hooks.observer ?? deps.poolObserver
 
   const pool = new ApikeyPool({
@@ -88,7 +86,12 @@ export const createPoolAdapter = (
   return {
     name: cfg.name,
     provider: cfg.provider,
-    capability: () => ({ methods, archive: cfg.archive }),
+    capability: () => ({
+      methods,
+      ...(cfg.excludedMethods === undefined ? {} : { excludedMethods: [...cfg.excludedMethods] }),
+      logsDepth: cfg.logsDepth,
+      stateDepth: cfg.stateDepth,
+    }),
     limits: () => hooks.limits ?? [],
     weight: () => pool.weight(),
     earliestReadyAt: () => pool.earliestReadyAt(),

@@ -23,7 +23,10 @@ const alchemyChain = (network: string): ProviderDefaults["chains"][string] => [
     provider: "alchemy",
     url_template: `https://${network}.g.alchemy.com/v2/{apikey}`,
     methods: ["eth_*"],
-    archive: true,
+    // Full archive on the four measured chains; BSC per Alchemy's docs,
+    // not yet verified live through Kiseki (unmeasured assumption).
+    logsDepth: Number.POSITIVE_INFINITY,
+    stateDepth: Number.POSITIVE_INFINITY,
     buckets: [{ capacity: 330, refill_per_second: 330 }],
   },
 ]

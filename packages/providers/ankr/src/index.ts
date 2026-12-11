@@ -74,7 +74,9 @@ export const AnkrProvider = {
                 buckets: instance.buckets,
               })),
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           ...(instance.costs === undefined ? {} : { costs: instance.costs }),
           ...(instance.counts_batch_as_one_request === undefined
             ? {}
@@ -84,7 +86,7 @@ export const AnkrProvider = {
         const adapter = createPoolAdapter(cfg, deps, {
           costs: ANKR_COSTS,
           matchCapability: matchAnkrCapability,
-          limits: ankrLimits(instance.archive),
+          limits: ankrLimits({ logsDepth: instance.logsDepth, stateDepth: instance.stateDepth }),
           translations: ANKR_TRANSLATIONS,
         })
         engine.registerAdapter(instanceName, adapter)
@@ -94,8 +96,10 @@ export const AnkrProvider = {
           packageName: "@kiseki/ankr",
           chains: [chain],
           methods: instance.methods,
-          archive: instance.archive,
-          limits: ankrLimits(instance.archive),
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
+          limits: ankrLimits({ logsDepth: instance.logsDepth, stateDepth: instance.stateDepth }),
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,
             identityDigest: createHash("sha256")

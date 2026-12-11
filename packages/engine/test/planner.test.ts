@@ -4,14 +4,16 @@ import { ALCHEMY_LIMITS } from "../../providers/alchemy/src/limits.js"
 import { ankrLimits } from "../../providers/ankr/src/limits.js"
 
 const alchemy = ALCHEMY_LIMITS[0]!
-const ankr = ankrLimits(false)[0]!
+const FULL = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
+const ankr = ankrLimits(FULL)[0]!
 
 /** A drpc-style profile: the engine must support it with no code change. */
 const drpc: MethodLimitProfile = {
   method: "eth_getLogs",
   maxBlockRange: 1000,
   maxResults: 5000,
-  archive: true,
+  logsDepth: Number.POSITIVE_INFINITY,
+  stateDepth: Number.POSITIVE_INFINITY,
 }
 
 describe("planGetLogs", () => {
@@ -33,7 +35,7 @@ describe("planGetLogs", () => {
   })
 
   test("Ankr dense with an estimate: result cap binds through density", () => {
-    // 9,638 logs in 10 blocks ≈ 964 logs/block → floor(10000 / 964) = 10.
+    // 9,638 logs in 10 blocks ≈ 964 logs/block → floor(10000 * 0.7 / 964) = 7.
     const plan = planGetLogs({
       fromBlock: 0,
       toBlock: 99,
@@ -42,13 +44,14 @@ describe("planGetLogs", () => {
     })
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
-    expect(plan.chunks).toHaveLength(10)
+    expect(plan.chunks).toHaveLength(15)
+    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 6 })
+    expect(plan.chunks[14]).toEqual({ fromBlock: 98, toBlock: 99 })
   })
 
-  test("Ankr filtered with a low estimate: density chunk capped at 10 blocks", () => {
-    // Without the fixed cap the density math would allow a 1,000-block
-    // chunk (10,000 results / 1 log per block); the locked 10-block cap
-    // (8 Dec 2026) wins, so 1,000 blocks become 100 chunks of 10.
+  test("Ankr filtered with a low estimate: density chunk capped at 1,000 blocks", () => {
+    // Adaptive chunking (Fase A): floor(10000 * 0.7 / 1) = 7,000 blocks,
+    // capped by the 1,000-block hard cap — so 1,000 blocks become 1 chunk.
     const plan = planGetLogs({
       fromBlock: 0,
       toBlock: 999,
@@ -58,27 +61,25 @@ describe("planGetLogs", () => {
     })
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
-    expect(plan.chunks).toHaveLength(100)
-    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 9 })
-    expect(plan.chunks[99]).toEqual({ fromBlock: 990, toBlock: 999 })
+    expect(plan.chunks).toHaveLength(1)
+    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 999 })
   })
 
-  test("drpc profile: no engine change, but chunks are capped at 10 blocks", () => {
+  test("drpc profile: no engine change, chunks follow the declared limits", () => {
     // Declaring the profile is still enough — no engine code change —
-    // but a 1,000-block profile no longer yields 1,000-block chunks:
-    // the locked 10-block cap (8 Dec 2026) applies to every provider.
+    // and a declared maxBlockRange caps the chunk directly: 1,000
+    // blocks, not the old fixed 10-block cap.
     const plan = planGetLogs({ fromBlock: 0, toBlock: 99, profile: drpc })
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
-    expect(plan.chunks).toHaveLength(10)
-    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 9 })
-    expect(plan.chunks[9]).toEqual({ fromBlock: 90, toBlock: 99 })
+    expect(plan.chunks).toHaveLength(1)
+    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 99 })
     const big = planGetLogs({ fromBlock: 0, toBlock: 2499, profile: drpc, maxCalls: 300 })
     expect(big.ok).toBe(true)
     if (!big.ok) return
-    expect(big.chunks).toHaveLength(250)
-    expect(big.chunks[0]).toEqual({ fromBlock: 0, toBlock: 9 })
-    expect(big.chunks[249]).toEqual({ fromBlock: 2490, toBlock: 2499 })
+    expect(big.chunks).toHaveLength(3)
+    expect(big.chunks[0]).toEqual({ fromBlock: 0, toBlock: 999 })
+    expect(big.chunks[2]).toEqual({ fromBlock: 2000, toBlock: 2499 })
   })
 
   test("unknown profile: conservative 10-block start", () => {
