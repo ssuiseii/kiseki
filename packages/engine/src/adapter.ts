@@ -18,7 +18,18 @@ import type { ProviderOutcome } from "./types/outcome.js"
 export type Capability = {
   /** Method patterns. `*` is allowed as a trailing wildcard only (§8.1). */
   methods: string[]
-  archive: boolean
+  /**
+   * Deny list (Topic 3): patterns that are NOT covered even when a
+   * wildcard above matches them (e.g. dRPC's gated filter methods under
+   * `eth_*`). An exclusion always wins over an inclusion.
+   */
+  excludedMethods?: string[]
+  /**
+   * Archive depths (Topic 2): `Infinity` = genesis, a number = at most
+   * that many blocks back from head, `null` = unknown / unserved.
+   */
+  logsDepth: number | null
+  stateDepth: number | null
 }
 
 export type CoreDeps = {
@@ -96,7 +107,11 @@ export type ProviderInstanceConfig = {
   url_template: string
   apikeys: ApiKeyConfig[]
   methods: string[]
-  archive: boolean
+  /** Deny list, see `Capability.excludedMethods` (Topic 3). */
+  excludedMethods?: string[]
+  /** Archive depths, see `Capability` (Topic 2). */
+  logsDepth: number | null
+  stateDepth: number | null
   costs?: Record<string, number>
   counts_batch_as_one_request?: boolean
   /** Per-instance timeout override (design.md §14: "override per instance menang"). */

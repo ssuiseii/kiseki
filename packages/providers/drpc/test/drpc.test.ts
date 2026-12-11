@@ -30,12 +30,16 @@ const adapterFor = (chain: "ethereum" | "bsc" | "optimism", deps: CoreDeps) => {
     url_template: instance.url_template,
     apikeys: [{ token: "test-key", label: "a", buckets: instance.buckets }],
     methods: instance.methods,
-    archive: instance.archive,
+    ...(instance.excludedMethods === undefined
+      ? {}
+      : { excludedMethods: instance.excludedMethods }),
+    logsDepth: instance.logsDepth,
+    stateDepth: instance.stateDepth,
   }
   return createPoolAdapter(cfg, deps, {
     costs: DRPC_CU,
     matchCapability: matchDrpcCapability,
-    limits: drpcLimits(instance.archive),
+    limits: drpcLimits({ logsDepth: instance.logsDepth, stateDepth: instance.stateDepth }),
   })
 }
 
@@ -59,10 +63,26 @@ describe("dRPC defaults", () => {
     }
   })
 
-  test("archive is true for ethereum/optimism, false for bsc", () => {
-    expect(defaults.chains["ethereum"]![0]!.archive).toBe(true)
-    expect(defaults.chains["optimism"]![0]!.archive).toBe(true)
-    expect(defaults.chains["bsc"]![0]!.archive).toBe(false)
+  test("archive depths: full for ethereum/optimism, 10k conservative for bsc", () => {
+    expect(defaults.chains["ethereum"]![0]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(defaults.chains["ethereum"]![0]!.stateDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(defaults.chains["optimism"]![0]!.logsDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(defaults.chains["optimism"]![0]!.stateDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(defaults.chains["bsc"]![0]!.logsDepth).toBe(10_000)
+    expect(defaults.chains["bsc"]![0]!.stateDepth).toBe(10_000)
+  })
+
+  test("filter and txpool methods are excluded (free plan gates them, code 35)", () => {
+    for (const chain of ["ethereum", "optimism", "bsc"] as const) {
+      expect(defaults.chains[chain]![0]!.excludedMethods).toEqual([
+        "eth_newFilter",
+        "eth_getFilterChanges",
+        "eth_getFilterLogs",
+        "eth_newBlockFilter",
+        "eth_newPendingTransactionFilter",
+        "txpool_*",
+      ])
+    }
   })
 
   test("bucket is 500 CU/s from the docs (25 RPS at 20 CU per call)", () => {
@@ -150,13 +170,16 @@ describe("dRPC capability matcher", () => {
 })
 
 describe("dRPC limit profile", () => {
-  test("eth_getLogs: 101 blocks, 20,000 results, archive follows the chain", () => {
-    const archive = drpcLimits(true)[0]!
-    expect(archive.method).toBe("eth_getLogs")
-    expect(archive.maxBlockRange).toBe(101)
-    expect(archive.maxResults).toBe(20000)
-    expect(archive.archive).toBe(true)
-    expect(drpcLimits(false)[0]!.archive).toBe(false)
+  test("eth_getLogs: 101 blocks, 20,000 results, depths follow the chain", () => {
+    const full = drpcLimits({
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    })[0]!
+    expect(full.method).toBe("eth_getLogs")
+    expect(full.maxBlockRange).toBe(101)
+    expect(full.maxResults).toBe(20000)
+    expect(full.logsDepth).toBe(Number.POSITIVE_INFINITY)
+    expect(drpcLimits({ logsDepth: 10_000, stateDepth: 10_000 })[0]!.logsDepth).toBe(10_000)
   })
 
   test("range-too-wide is a block_range limit", () => {
@@ -234,7 +257,7 @@ describe("dRPC smoke through a real adapter", () => {
     }
   })
 
-  test("BSC adapter carries archive false into the capability", async () => {
+  test("BSC adapter answers eth_blockNumber on the BSC host", async () => {
     const seen: { url?: string } = {}
     const deps = makeTestDeps(
       capturingFetch({ jsonrpc: "2.0", id: 1, result: "0x83c0a13" }, seen),

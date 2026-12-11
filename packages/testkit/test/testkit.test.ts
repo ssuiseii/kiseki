@@ -9,7 +9,8 @@ const cfg: ProviderInstanceConfig = {
   url_template: "https://example.invalid/{apikey}",
   apikeys: [{ token: "key-1", label: "a", buckets: [{ capacity: 100, refill_per_second: 100 }] }],
   methods: ["eth_*"],
-  archive: false,
+  logsDepth: 128,
+  stateDepth: 128,
 }
 
 describe("testkit smoke", () => {

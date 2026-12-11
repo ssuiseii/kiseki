@@ -29,7 +29,24 @@ export const matchesMethodPattern = (pattern: string, method: string): boolean =
 export const supportsMethod = (
   patterns: readonly string[],
   method: string,
-): boolean => patterns.some((pattern) => matchesMethodPattern(pattern, method))
+  excluded: readonly string[] = [],
+): boolean => {
+  // Topic 3: wildcard + deny list. A wildcard claim (e.g. `eth_*`) must
+  // not silently claim methods measured as gated (dRPC filters, VC's
+  // `eth_coinbase`). An exclusion wins over an inclusion.
+  if (excluded.some((pattern) => matchesMethodPattern(pattern, method))) return false
+  return patterns.some((pattern) => matchesMethodPattern(pattern, method))
+}
+
+/** What a caller must prove about archive depth to route a request. */
+export type ArchiveNeed = {
+  /** Chain head, or `null` when unknown (allow: depth cannot be judged). */
+  head: number | null
+  /** First block of the requested range. */
+  fromBlock: number
+  /** Which depth applies: logs data (`eth_getLogs`) or state data. */
+  kind: "logs" | "state"
+}
 
 /** Would `blocked` and `supported` patterns overlap? Startup validation (§15.1 r5). */
 export const patternsOverlap = (a: string, b: string): boolean => {
@@ -50,14 +67,30 @@ export const patternsOverlap = (a: string, b: string): boolean => {
 
 /**
  * Capability check for one upstream against a group's needs (design.md §6.1).
- * Every item's method must be covered, and archive must be available when any
- * item needs it.
+ * Every item's method must be covered (minus exclusions), and the
+ * provider's archive depth for the requested kind must reach `fromBlock`
+ * (Topic 2: depth, not a boolean).
  */
 export const capabilityCovers = (
-  capability: { methods: readonly string[]; archive: boolean },
+  capability: {
+    methods: readonly string[]
+    excludedMethods?: readonly string[]
+    logsDepth: number | null
+    stateDepth: number | null
+  },
   methods: readonly string[],
-  needsArchive: boolean,
+  need: ArchiveNeed,
 ): boolean => {
-  if (needsArchive && !capability.archive) return false
-  return methods.every((method) => supportsMethod(capability.methods, method))
+  const depth = need.kind === "logs" ? capability.logsDepth : capability.stateDepth
+  if (need.head !== null) {
+    if (depth === null) {
+      // Unknown depth: only a recent range may be served here.
+      if (need.head - need.fromBlock > 128) return false
+    } else if (need.head - need.fromBlock > depth) {
+      return false
+    }
+  }
+  return methods.every((method) =>
+    supportsMethod(capability.methods, method, capability.excludedMethods ?? []),
+  )
 }

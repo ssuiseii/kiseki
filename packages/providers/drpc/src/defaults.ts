@@ -14,9 +14,13 @@ import type { ProviderDefaults } from "@kiseki/engine"
  *     docs marking them paid-only), and `debug_traceTransaction` (live when
  *     the client supplies a `tracer` param). `txpool_*` and the filter
  *     methods are gated on the free plan, so they are not claimed.
- *   - Archive: Ethereum and Optimism are full archive; BSC is not (state
- *     only ~10k–20k blocks back, and the error shape is backend-dependent),
- *     so the BSC instance is `archive: false`.
+ *   - Archive depths (Topic 2): Ethereum and Optimism are full archive;
+ *     BSC is not (state only ~10k–20k blocks back, and the error shape
+ *     is backend-dependent), so the BSC instance declares a
+ *     conservative 10,000-block depth for both logs and state (logs
+ *     not yet measured separately).
+ *   - Methods: `eth_*` minus the gated filter methods and `txpool_*`
+ *     (Topic 3 `excludedMethods` — free plan answers code 35 for them).
  *   - Bucket: 500 CU/s (docs: 25 RPS × 20 CU per priced call). Conservative
  *     in one direction only: intermittent HTTP 429s were measured at ~2
  *     req/s sequential on BSC, far below the docs limit, so the bucket does
@@ -31,25 +35,40 @@ import type { ProviderDefaults } from "@kiseki/engine"
  * here — it needs a design decision first, because RPC batch support
  * changes more than this package.
  */
+/** Methods the free plan gates (code 35) despite the `eth_*` wildcard. */
+export const DRPC_EXCLUDED_METHODS: readonly string[] = [
+  "eth_newFilter",
+  "eth_getFilterChanges",
+  "eth_getFilterLogs",
+  "eth_newBlockFilter",
+  "eth_newPendingTransactionFilter",
+  "txpool_*",
+]
+
 const drpcChain = (
   chain: "ethereum" | "optimism" | "bsc",
-  archive: boolean,
+  depths: { logsDepth: number | null; stateDepth: number | null },
 ): ProviderDefaults["chains"][string] => [
   {
     suffix: "",
     provider: "drpc",
     url_template: `https://lb.drpc.live/${chain}/{apikey}`,
     methods: ["eth_*", "trace_*", "debug_traceTransaction"],
-    archive,
+    excludedMethods: [...DRPC_EXCLUDED_METHODS],
+    logsDepth: depths.logsDepth,
+    stateDepth: depths.stateDepth,
     buckets: [{ capacity: 500, refill_per_second: 500 }],
   },
 ]
 
+const FULL = { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
+
 export const defaults: ProviderDefaults = {
   package: "@kiseki/drpc",
   chains: {
-    ethereum: drpcChain("ethereum", true),
-    optimism: drpcChain("optimism", true),
-    bsc: drpcChain("bsc", false),
+    ethereum: drpcChain("ethereum", FULL),
+    optimism: drpcChain("optimism", FULL),
+    // BSC: conservative 10,000-block depth (measured 10k–20k state).
+    bsc: drpcChain("bsc", { logsDepth: 10_000, stateDepth: 10_000 }),
   },
 }

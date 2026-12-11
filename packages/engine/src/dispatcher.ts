@@ -15,36 +15,50 @@
  *    ready, if no candidate exists at all, or if the call budget is
  *    exhausted.
  *
- * The dispatcher is provider-agnostic: it reads each candidate's declared
- * limit profile (limits.ts) and readiness scalars (weight,
- * earliestReadyAt, misconfigured, capability) and never branches on a
- * provider name. Chunks are planned lazily, per segment, from the
- * profile of the provider that will serve that segment — but every
- * chunk is capped at 10 blocks (locked, 8 Dec 2026), so a segment
- * claimed by a wide-chunk provider is still 10 blocks. Density (logs
- * per block, learned from finished chunks) feeds the planner as the
- * run goes on, and limit errors split a chunk in half and re-queue it.
+ * Fase A (Topic 1–3, 11 Dec 2026) — supersedes the 8 Dec 2026 single
+ * 100-block ceiling:
+ *
+ *  - Adaptive chunking: the planner sizes chunks from each provider's
+ *    declared limits and the learned filter density (no fixed 10-block
+ *    cap). Unfiltered maxima per chain (Topic 1 §4.2): ethereum 50,
+ *    polygon 60, base 450, arbitrum 1200, others 100 interim. Filtered
+ *    (address OR topics) max range is 10,000 blocks, guarded by the
+ *    log pre-flight below — the range ceiling alone never decides.
+ *  - Three-layer log protection: (1) pre-flight estimate
+ *    `range × density` rejects with `-32602 log_ceiling_exceeded`
+ *    before any upstream call when history exists; a cold filter
+ *    first sends ONE probe chunk (`min(100 blocks, range)`) to the
+ *    widest ready provider and estimates from it (1 call, not 46–100);
+ *    (2) early abort: after each chunk, if
+ *    `finishedLogs + remainingBlocks × running P90 density > 100,000`,
+ *    stop claiming new chunks; (3) the merger fail-hard check stays —
+ *    pre-flight is an estimate, the merger is the truth.
+ *  - Scheduler: 1 primary + standby, never fan-out to every idle
+ *    provider. A provider whose `maxBlockRange` is under 5% of the
+ *    total range is excluded from initial scheduling but stays as
+ *    fallback (unless it is the only archive-eligible candidate).
+ *    Hedging is ZERO — a slow chunk is never duplicated.
+ *  - Latency scoring: candidates are ordered by normalized latency
+ *    (ms per log/block) learned from previous requests, combined with
+ *    credit weight. A slow provider is cooled down with exponential
+ *    backoff (1–2–5–10 min) and re-enters via one small probe chunk.
+ *  - Archive eligibility is per-candidate depth (`logsDepth` on the
+ *    profile) against the chain head, not a global `needsArchive`
+ *    boolean derived from the range width.
  *
  * `-32009` is DEFERRED and not implemented here: beyond-ceiling items
  * fail on the existing pre-flight/fail-fast path (`-32602` with data
  * explaining the ceiling), before any quota is deducted.
- *
- * Single block ceiling (LOCKED by Veliona, 8 Dec 2026, supersedes the
- * 50-block-unfiltered / 10,000-block-filtered tiers): max 100 blocks
- * per `eth_getLogs` item, whether the filter has `address`/`topics`
- * or not. A 100-block item is chunked into 10 chunks of 10 blocks
- * (see `GETLOGS_CHUNK_BLOCKS` in planner.ts) and the chunks go to
- * ready providers. The log ceiling (100,000) and the call budget
- * (100, enough for 10 base calls plus limit-split retries) still
- * bound the item: a dense range can still hit them.
  */
 
 import type { JsonRpcError } from "./types/jsonrpc.js"
 import type { Logger } from "./types/logger.js"
 import { silentLogger } from "./types/logger.js"
 import type { ProviderAdapter } from "./adapter.js"
-import { limitKindFor, type MethodLimitProfile } from "./limits.js"
+import { isDepthEligible, limitKindFor, type MethodLimitProfile } from "./limits.js"
 import { planGetLogs, type LogChunk } from "./planner.js"
+import { DensityHistory, filterFingerprint } from "./density.js"
+import { LatencyTracker } from "./latency.js"
 import { mergeLogsChecked } from "./merger.js"
 
 /** One candidate for a chunk: a live adapter plus its declared profile. */
@@ -62,25 +76,38 @@ export type DispatchGetLogsOptions = {
   fromBlock: number
   toBlock: number
   candidates: readonly ChunkCandidate[]
-  /** True when fromBlock is older than the archive threshold. */
-  needsArchive: boolean
+  /**
+   * @deprecated Kept for call-site compatibility. Archive eligibility is
+   * now decided per candidate from `head` + profile `logsDepth`; this
+   * flag no longer routes anything.
+   */
+  needsArchive?: boolean
+  /** Chain head, or `null`/`undefined` when unknown (depth cannot be judged). */
+  head?: number | null
+  /** Cross-request density history (defaults to a fresh in-memory one). */
+  densityHistory?: DensityHistory
+  /** Cross-request latency tracker (defaults to a fresh one). */
+  latencyTracker?: LatencyTracker
   /** Per-attempt timeout (ms). Also the group deadline when no deadline given. */
   timeoutMs?: number
   /** Max parallel chunk attempts. Default 4. */
   concurrency?: number
   /**
-   * Max upstream calls this item may spend. Default 100 — a 100-block
-   * item needs 10 calls at 10 blocks per chunk, so 100 leaves ample
-   * room for limit-split retries.
+   * Max upstream calls this item may spend. Default 100 (hard budget).
+   * Initial planning targets 80 (`plannedCallsTarget`), leaving the
+   * rest as reserve for limit-splits, retries, and 429 failover.
    */
   maxCalls?: number
   /**
-   * Max blocks the item may span. Default 100 (locked by Veliona,
-   * 8 Dec 2026), regardless of whether the filter is filtered.
+   * Max blocks the item may span. Defaults are per-chain / filtered
+   * (see `maxBlocksFor`): unfiltered ethereum 50, polygon 60,
+   * base 450, arbitrum 1200, others 100 interim; filtered 10,000.
    */
   maxBlocks?: number
-  /** Max logs the item may return. Default 100,000 (UX-proposal default). */
+  /** Max logs the item may return. Default 100,000 (fail-hard). */
   maxLogs?: number
+  /** Target calls for the initial plan (reserve stays for splits). Default 80. */
+  plannedCallsTarget?: number
   /** Max wait per chunk for a provider to become ready. Default 30,000. */
   maxWaitMs?: number
   logger?: Logger
@@ -100,38 +127,83 @@ export type DispatchGetLogsResult =
 const DEFAULT_TIMEOUT_MS = 30_000
 const DEFAULT_CONCURRENCY = 4
 const DEFAULT_MAX_CALLS = 100
-/** Single `eth_getLogs` block ceiling (locked by Veliona, 8 Dec 2026). */
-export const DEFAULT_MAX_BLOCKS = 100
+const DEFAULT_PLANNED_CALLS_TARGET = 80
 const DEFAULT_MAX_LOGS = 100_000
 const DEFAULT_MAX_WAIT_MS = 30_000
+
+/** Unfiltered maxima per chain (Topic 1 §4.2, measured densities). */
+export const UNFILTERED_MAX_BLOCKS: Readonly<Record<string, number>> = {
+  ethereum: 50,
+  polygon: 60,
+  base: 450,
+  arbitrum: 1200,
+  bsc: 100,
+  optimism: 40,
+  zksync: 100,
+}
+
+/** Interim unfiltered maximum for chains without measured density. */
+export const DEFAULT_UNFILTERED_MAX_BLOCKS = 100
+
+/** Filtered (address OR topics) range ceiling; the log pre-flight binds. */
+export const FILTERED_MAX_BLOCKS = 10_000
+
+/** @deprecated Kept for callers that imported the old single ceiling. */
+export const DEFAULT_MAX_BLOCKS = 100
+
+export const isFiltered = (filter: Record<string, unknown>): boolean =>
+  (typeof filter.address === "string" && filter.address !== "") ||
+  (Array.isArray(filter.topics) && filter.topics.length > 0)
+
+export function maxBlocksFor(chain: string, filtered: boolean): number {
+  if (filtered) return FILTERED_MAX_BLOCKS
+  return UNFILTERED_MAX_BLOCKS[chain] ?? DEFAULT_UNFILTERED_MAX_BLOCKS
+}
 
 const hexBlock = (block: number): string => `0x${block.toString(16)}`
 
 const clampRetryAfter = (ms: number): number => Math.min(30_000, Math.max(500, ms))
 
+/** Effective chunk width of a candidate at the current density estimate. */
+const effectiveChunkWidth = (
+  candidate: ChunkCandidate,
+  density: number | undefined,
+): number => {
+  const profile = candidate.profile
+  if (profile?.maxBlockRange !== null && profile?.maxBlockRange !== undefined) {
+    return profile.maxBlockRange
+  }
+  if (
+    profile?.maxResults !== null &&
+    profile?.maxResults !== undefined &&
+    density !== undefined &&
+    density > 0
+  ) {
+    return Math.max(1, Math.floor((profile.maxResults * 0.7) / density))
+  }
+  return 10
+}
+
 export async function dispatchGetLogs(
   options: DispatchGetLogsOptions,
 ): Promise<DispatchGetLogsResult> {
-  const {
-    chain,
-    filter,
-    fromBlock,
-    toBlock,
-    candidates,
-    needsArchive,
-  } = options
+  const { chain, filter, fromBlock, toBlock, candidates } = options
+  const head = options.head ?? null
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const maxCalls = options.maxCalls ?? DEFAULT_MAX_CALLS
-  // Single block ceiling (locked, 8 Dec 2026): 100 blocks whether the
-  // filter is filtered or not — no filter distinction anywhere.
-  const maxBlocks = options.maxBlocks ?? DEFAULT_MAX_BLOCKS
+  const plannedCallsTarget = options.plannedCallsTarget ?? DEFAULT_PLANNED_CALLS_TARGET
+  const filtered = isFiltered(filter)
+  const maxBlocks = options.maxBlocks ?? maxBlocksFor(chain, filtered)
   const maxLogs = options.maxLogs ?? DEFAULT_MAX_LOGS
   const maxWaitMs = options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS
   const logger = options.logger ?? silentLogger
   const now = options.now ?? Date.now
   const sleep =
     options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const densityHistory = options.densityHistory ?? new DensityHistory()
+  const latencyTracker = options.latencyTracker ?? new LatencyTracker()
+  const fingerprint = filterFingerprint(chain, filter)
 
   // Pre-flight ceiling (no quota deducted): the -32009 contract is
   // deferred, so beyond-ceiling items fail on the existing path.
@@ -166,14 +238,26 @@ export async function dispatchGetLogs(
   let callsUsed = 0
   let finishedLogs = 0
   let finishedBlocks = 0
+  let splitCount = 0
   let failure: DispatchGetLogsResult | null = null
 
   const density = (): number | undefined =>
     finishedBlocks > 0 ? finishedLogs / finishedBlocks : undefined
 
+  /** P90 density when enough samples exist, else the running mean. */
+  const projectedDensity = (): number | undefined => {
+    const estimate = densityHistory.estimate(fingerprint)
+    if (estimate !== undefined && estimate.count >= 20) return estimate.p90
+    return density()
+  }
+
   const coversMethod = (candidate: ChunkCandidate): boolean => {
     const capability = candidate.adapter.capability()
-    if (needsArchive && !capability.archive) return false
+    // Archive eligibility is depth vs head (Topic 2), not a boolean.
+    if (head !== null) {
+      const depth = candidate.profile?.logsDepth ?? capability.logsDepth
+      if (!isDepthEligible(depth, head, fromBlock)) return false
+    }
     return capability.methods.some((pattern) =>
       pattern.endsWith("*")
         ? "eth_getLogs".startsWith(pattern.slice(0, -1))
@@ -184,18 +268,76 @@ export async function dispatchGetLogs(
   const eligible = (tried: ReadonlySet<string>): ChunkCandidate[] =>
     candidates.filter((candidate) => !tried.has(candidate.name) && coversMethod(candidate))
 
+  /**
+   * Generic 5% rule (Topic 1 §4.6): a provider whose maxBlockRange is
+   * under 5% of the total range is excluded from initial scheduling but
+   * stays as fallback — unless it is the only archive-eligible
+   * candidate, or no candidate passes the rule at all.
+   */
+  const primaryTier = (list: readonly ChunkCandidate[]): ChunkCandidate[] => {
+    // Width is judged at the sizing density (history first, running
+    // mean second): with no finished chunk yet, density() is undefined
+    // and every result-capped provider would wrongly measure as 10
+    // blocks wide — the narrow-provider exclusion would never fire.
+    const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
+    const passing = list.filter(
+      (candidate) => effectiveChunkWidth(candidate, sizing) >= 0.05 * rangeBlocks,
+    )
+    if (passing.length > 0) return passing
+    return [...list]
+  }
+
+  const sortCandidates = (list: ChunkCandidate[]): ChunkCandidate[] => {
+    const scored = list.map((candidate) => ({
+      candidate,
+      latency: latencyTracker.score({ chain, provider: candidate.name, method: "eth_getLogs" }),
+    }))
+    scored.sort((a, b) => {
+      // Unknown latency sorts as neutral: after known-fast, before
+      // known-slow, then by credit weight, then by readiness.
+      const aLatency = a.latency ?? Number.POSITIVE_INFINITY
+      const bLatency = b.latency ?? Number.POSITIVE_INFINITY
+      if (aLatency !== bLatency) return aLatency - bLatency
+      const weightDiff = b.candidate.adapter.weight() - a.candidate.adapter.weight()
+      if (weightDiff !== 0) return weightDiff
+      return a.candidate.adapter.earliestReadyAt() - b.candidate.adapter.earliestReadyAt()
+    })
+    return scored.map((entry) => entry.candidate)
+  }
+
   const pickReady = (tried: ReadonlySet<string>): ChunkCandidate | undefined => {
     const ready = eligible(tried).filter(
       (candidate) =>
         candidate.adapter.misconfigured() === undefined &&
         candidate.adapter.weight() > 0 &&
-        candidate.adapter.earliestReadyAt() <= now(),
+        candidate.adapter.earliestReadyAt() <= now() &&
+        !latencyTracker.isCoolingDown(
+          { chain, provider: candidate.name, method: "eth_getLogs" },
+          now(),
+        ),
     )
-    ready.sort(
-      (a, b) =>
-        b.adapter.weight() - a.adapter.weight() ||
-        a.adapter.earliestReadyAt() - b.adapter.earliestReadyAt(),
+    if (ready.length === 0) return undefined
+    const primary = primaryTier(ready)
+    const sortedPrimary = sortCandidates(primary)
+    if (sortedPrimary.length > 0) return sortedPrimary[0]
+    return sortCandidates(ready)[0]
+  }
+
+  /** Widest ready candidate, for the cold-filter probe (ignores 5% tier). */
+  const pickWidestReady = (tried: ReadonlySet<string>): ChunkCandidate | undefined => {
+    const ready = eligible(tried).filter(
+      (candidate) =>
+        candidate.adapter.misconfigured() === undefined &&
+        candidate.adapter.weight() > 0 &&
+        candidate.adapter.earliestReadyAt() <= now() &&
+        !latencyTracker.isCoolingDown(
+          { chain, provider: candidate.name, method: "eth_getLogs" },
+          now(),
+        ),
     )
+    if (ready.length === 0) return undefined
+    const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
+    ready.sort((a, b) => effectiveChunkWidth(b, sizing) - effectiveChunkWidth(a, sizing))
     return ready[0]
   }
 
@@ -248,16 +390,207 @@ export async function dispatchGetLogs(
     })
   }
 
+  const logChunk = (
+    candidate: ChunkCandidate,
+    chunk: LogChunk,
+    logs: number,
+    durationMs: number,
+  ): void => {
+    const blocks = chunk.toBlock - chunk.fromBlock + 1
+    logger.info("eth_getLogs chunk", {
+      chain,
+      provider: candidate.name,
+      fromBlock: chunk.fromBlock,
+      toBlock: chunk.toBlock,
+      blocks,
+      logs,
+      ms: durationMs,
+      density: blocks > 0 ? logs / blocks : 0,
+      callsUsed,
+      splitCount,
+    })
+  }
+
+  /**
+   * Early abort (layer 2): after each finished chunk, project the total
+   * with the running P90 density. Past the ceiling, stop claiming new
+   * chunks — in-flight chunks (at most `concurrency`) may still land,
+   * but their results are discarded with the failure.
+   */
+  const checkEarlyAbort = (): boolean => {
+    const remainingBlocks = Math.max(0, toBlock - nextBlock + 1) +
+      pending.reduce((sum, chunk) => sum + (chunk.toBlock - chunk.fromBlock + 1), 0)
+    if (remainingBlocks === 0) return false
+    const projected = projectedDensity()
+    if (projected === undefined) return false
+    if (finishedLogs + remainingBlocks * projected > maxLogs) {
+      fail({
+        ok: false,
+        error: {
+          code: -32602,
+          message: "eth_getLogs range exceeds the Kiseki ceiling",
+          data: {
+            reason: "log_ceiling_exceeded",
+            estimatedLogs: Math.round(finishedLogs + remainingBlocks * projected),
+            maxLogs,
+            rangeBlocks,
+            density: projected,
+            source: "early_abort",
+          },
+        },
+      })
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Layer 1 — pre-flight log estimate. With history, reject before any
+   * upstream call. Without history, send ONE probe chunk to the widest
+   * ready provider and estimate from it; a cold rejection costs 1 call.
+   * Returns false when the request must stop (failure already set).
+   */
+  const runPreflight = async (): Promise<boolean> => {
+    const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
+    if (sizing !== undefined) {
+      const estimatedLogs = rangeBlocks * sizing
+      if (estimatedLogs > maxLogs) {
+        fail({
+          ok: false,
+          error: {
+            code: -32602,
+            message: "eth_getLogs range exceeds the Kiseki ceiling",
+            data: {
+              reason: "log_ceiling_exceeded",
+              estimatedLogs: Math.round(estimatedLogs),
+              maxLogs,
+              rangeBlocks,
+              density: sizing,
+              source: "history",
+            },
+          },
+        })
+        return false
+      }
+      return true
+    }
+    // Cold filter: one probe chunk, min(100 blocks, range), to the
+    // widest ready provider. No ready candidate → skip the probe and
+    // let the worker flow (bounded wait) handle it.
+    if (rangeBlocks <= 1) return true
+    const tried = new Set<string>()
+    let probeBlocks = Math.min(100, rangeBlocks)
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const candidate = pickWidestReady(tried)
+      if (candidate === undefined) return true
+      tried.add(candidate.name)
+      const probe: LogChunk = {
+        fromBlock,
+        toBlock: Math.min(toBlock, fromBlock + probeBlocks - 1),
+      }
+      if (callsUsed >= maxCalls) return true
+      callsUsed += 1
+      const startedAt = now()
+      const outcome = await candidate.adapter.attempt(
+        {
+          chain,
+          items: [
+            {
+              originalIndex: 0,
+              id: 0,
+              method: "eth_getLogs",
+              params: [{ ...filter, fromBlock: hexBlock(probe.fromBlock), toBlock: hexBlock(probe.toBlock) }],
+              historical: head !== null && head - fromBlock > 128,
+            },
+          ],
+          needsArchive: false,
+          idempotency: "READ",
+          timeoutMs,
+        },
+        attemptCtx,
+      )
+      const durationMs = Math.max(0, now() - startedAt)
+      if (outcome.kind === "success" || outcome.kind === "domain_error") {
+        const entry = outcome.entries[0]
+        if (entry !== undefined && entry.ok && Array.isArray(entry.result)) {
+          const logs = entry.result.length
+          const blocks = probe.toBlock - probe.fromBlock + 1
+          const probeDensity = logs / blocks
+          densityHistory.record(fingerprint, probeDensity)
+          latencyTracker.record(
+            { chain, provider: candidate.name, method: "eth_getLogs" },
+            durationMs,
+            logs,
+            blocks,
+            now(),
+          )
+          logChunk(candidate, probe, logs, durationMs)
+          const estimatedLogs = rangeBlocks * probeDensity
+          if (estimatedLogs > maxLogs) {
+            fail({
+              ok: false,
+              error: {
+                code: -32602,
+                message: "eth_getLogs range exceeds the Kiseki ceiling",
+                data: {
+                  reason: "log_ceiling_exceeded",
+                  estimatedLogs: Math.round(estimatedLogs),
+                  maxLogs,
+                  rangeBlocks,
+                  density: probeDensity,
+                  source: "probe",
+                  probeBlocks: blocks,
+                  probeLogs: logs,
+                },
+              },
+            })
+            return false
+          }
+          results.push(entry.result)
+          finishedLogs += logs
+          finishedBlocks += blocks
+          nextBlock = probe.toBlock + 1
+          return true
+        }
+        if (entry !== undefined && !entry.ok) {
+          const limit = limitKindFor(candidate.profile, entry.error)
+          if (limit !== null && probeBlocks > 1) {
+            // Probe too wide for this provider: halve and retry once
+            // or twice with the next candidate.
+            probeBlocks = Math.max(1, Math.floor(probeBlocks / 2))
+            continue
+          }
+          // A genuine domain answer on the probe: fall through to the
+          // worker flow, which fails the item the same way.
+          return true
+        }
+      }
+      // rate_limited / sick / misconfigured / unsupported: the probe
+      // taught us nothing — fall through to the worker flow.
+      return true
+    }
+    return true
+  }
+
+  if (!(await runPreflight())) return failure!
+
   const claimNext = (): LogChunk | null => {
     if (failure !== null || nextBlock > toBlock) return null
     const candidate = pickReady(new Set())
     if (candidate === undefined) return null
+    // A probe-due candidate gets one small chunk first (recovery probe).
+    const probeDue = latencyTracker.isProbeDue({
+      chain,
+      provider: candidate.name,
+      method: "eth_getLogs",
+    })
     const plan = planGetLogs({
       fromBlock: nextBlock,
       toBlock,
       profile: candidate.profile,
-      estimatedLogsPerBlock: density(),
-      maxCalls: Math.max(0, maxCalls - callsUsed),
+      estimatedLogsPerBlock: densityHistory.sizingDensity(fingerprint) ?? density(),
+      maxCalls: Math.max(0, Math.min(maxCalls, plannedCallsTarget) - callsUsed),
+      ...(probeDue ? { maxChunkBlocks: 10 } : {}),
     })
     if (!plan.ok) {
       if (plan.reason === "call_budget_exceeded") {
@@ -325,17 +658,21 @@ export async function dispatchGetLogs(
       }
       callsUsed += 1
       tried.add(candidate.name)
+      const key = { chain, provider: candidate.name, method: "eth_getLogs" }
+      const wasProbeDue = latencyTracker.isProbeDue(key)
       const params = [{ ...filter, fromBlock: hexBlock(chunk.fromBlock), toBlock: hexBlock(chunk.toBlock) }]
+      const startedAt = now()
       const outcome = await candidate.adapter.attempt(
         {
           chain,
-          items: [{ originalIndex: 0, id: 0, method: "eth_getLogs", params, historical: needsArchive }],
-          needsArchive,
+          items: [{ originalIndex: 0, id: 0, method: "eth_getLogs", params, historical: head !== null && head - fromBlock > 128 }],
+          needsArchive: false,
           idempotency: "READ",
           timeoutMs,
         },
         attemptCtx,
       )
+      const durationMs = Math.max(0, now() - startedAt)
       switch (outcome.kind) {
         case "success":
         case "domain_error": {
@@ -350,6 +687,15 @@ export async function dispatchGetLogs(
           if (!entry.ok) {
             const limit = limitKindFor(candidate.profile, entry.error)
             if (limit !== null) {
+              splitCount += 1
+              logger.warn("eth_getLogs limit split", {
+                chain,
+                provider: candidate.name,
+                fromBlock: chunk.fromBlock,
+                toBlock: chunk.toBlock,
+                limit,
+                splitCount,
+              })
               if (chunk.fromBlock === chunk.toBlock) {
                 // Cannot split further: the provider's own error is the answer.
                 fail({ ok: false, error: entry.error })
@@ -373,9 +719,28 @@ export async function dispatchGetLogs(
             })
             return
           }
+          const blocks = chunk.toBlock - chunk.fromBlock + 1
+          const logs = entry.result.length
+          densityHistory.record(fingerprint, blocks > 0 ? logs / blocks : 0)
+          const bestBefore = wasProbeDue
+            ? latencyTracker.bestScore(chain, "eth_getLogs", candidate.name)
+            : undefined
+          latencyTracker.record(key, durationMs, logs, blocks, now(), {
+            probe: wasProbeDue,
+          })
+          if (wasProbeDue) {
+            const normalized = LatencyTracker.normalizedMs(durationMs, logs, blocks)
+            latencyTracker.noteProbeResult(
+              key,
+              bestBefore === undefined || normalized <= bestBefore * 2,
+              now(),
+            )
+          }
+          logChunk(candidate, chunk, logs, durationMs)
           results.push(entry.result)
-          finishedLogs += entry.result.length
-          finishedBlocks += chunk.toBlock - chunk.fromBlock + 1
+          finishedLogs += logs
+          finishedBlocks += blocks
+          if (checkEarlyAbort()) return
           return
         }
         case "unsupported":

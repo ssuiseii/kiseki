@@ -39,8 +39,8 @@ import {
  *    width — splitting cannot fix it — so it stays a final domain error.
  *  - code `27` `"Unknown state. First available state is 1"` and code
  *    `-32005` with the NodeReal/meganode message are backend-dependent
- *    BSC archive errors; the instance already declares `archive: false`
- *    for BSC, so matching them would only add noise.
+ *    BSC archive errors; the instance already declares a 10,000-block
+ *    depth for BSC, so matching them would only add noise.
  *  - code `5` (`debug_traceTransaction` without a `tracer` param) is a
  *    client param error, passed through verbatim.
  */

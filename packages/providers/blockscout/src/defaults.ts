@@ -49,12 +49,15 @@ export const BLOCKSCOUT_CHAIN_IDS: Readonly<Record<string, number>> = {
  * The public instance uses the synthetic public key, costs 0, and its
  * bucket (180, refill 3) is only a safety valve.
  */
+// Blockscout serves indexed history for its canonical methods, so its
+// depths are full (it does not serve raw eth_getLogs at all).
 const universalInstance = (chainId: number): ProviderInstanceDefaults => ({
   suffix: "",
   provider: "blockscout",
   url_template: `https://api.blockscout.com/${chainId}/api/v2`,
   methods: ["blockscout_*"],
-  archive: false,
+  logsDepth: Number.POSITIVE_INFINITY,
+  stateDepth: Number.POSITIVE_INFINITY,
   buckets: [{ capacity: 100000, refill_per_second: 100 }],
 })
 
@@ -63,7 +66,8 @@ const publicInstance = (host: string): ProviderInstanceDefaults => ({
   provider: "blockscout",
   url_template: `https://${host}/api/v2`,
   methods: ["blockscout_*"],
-  archive: false,
+  logsDepth: Number.POSITIVE_INFINITY,
+  stateDepth: Number.POSITIVE_INFINITY,
   buckets: [{ capacity: 180, refill_per_second: 3 }],
   costs: { "blockscout_*": 0 },
   publicKey: true,

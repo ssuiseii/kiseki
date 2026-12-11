@@ -54,7 +54,8 @@ const adapterFor = (chain: "ethereum" | "optimism", deps: CoreDeps) => {
     url_template: `https://rpc.ankr.com/${chain}/{apikey}`,
     apikeys: [{ token: TOKEN, label: "ankr-node-a", buckets: BUCKETS }],
     methods: ["eth_*"],
-    archive: true,
+    logsDepth: Number.POSITIVE_INFINITY,
+    stateDepth: Number.POSITIVE_INFINITY,
   }
   return createPoolAdapter(cfg, deps)
 }

@@ -74,7 +74,9 @@ export const BsctraceProvider = {
                 buckets: instance.buckets,
               })),
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           ...(instance.costs === undefined ? {} : { costs: instance.costs }),
           ...(instance.counts_batch_as_one_request === undefined
             ? {}
@@ -94,7 +96,9 @@ export const BsctraceProvider = {
           packageName: "@kiseki/bsctrace",
           chains: [chain],
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           limits: BSCTRACE_LIMITS,
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,

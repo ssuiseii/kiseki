@@ -30,7 +30,7 @@ function makeEngine(behaviour: AttemptBehaviour = "success"): {
   const adapter: ProviderAdapter = {
     name: "fake-ethereum-node",
     provider: "fake",
-    capability: () => ({ methods: ["eth_*"], archive: true }),
+    capability: () => ({ methods: ["eth_*"], logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }),
     limits: () => [],
     weight: () => 1,
     earliestReadyAt: () => 0,
@@ -65,7 +65,8 @@ function makeEngine(behaviour: AttemptBehaviour = "success"): {
     packageName: "@kiseki/fake",
     chains: ["ethereum"],
     methods: ["eth_*"],
-    archive: true,
+    logsDepth: Number.POSITIVE_INFINITY,
+    stateDepth: Number.POSITIVE_INFINITY,
     apikeys: [{ label: "a", identityDigest: "0".repeat(64) }],
   })
   engine.registerAdapter("fake-ethereum-node", adapter)
@@ -184,6 +185,8 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.result).toEqual([])
-    expect(attempts()).toBe(1)
+    // Two attempts: one eth_blockNumber for the head (Topic 2 depth
+    // check, cached 2s per chain), one eth_getLogs dispatch.
+    expect(attempts()).toBe(2)
   })
 })

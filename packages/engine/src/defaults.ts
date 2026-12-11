@@ -40,7 +40,11 @@ export type ProviderInstanceDefaults = {
   provider: string
   url_template: string
   methods: string[]
-  archive: boolean
+  /** Deny list, see `Capability.excludedMethods` (Topic 3). */
+  excludedMethods?: string[]
+  /** Archive depths, see `Capability` (Topic 2). */
+  logsDepth: number | null
+  stateDepth: number | null
   /** Default buckets for every apikey of this instance. */
   buckets: BucketSpec[]
   /** Per-instance cost overrides, when the instance is priced differently. */

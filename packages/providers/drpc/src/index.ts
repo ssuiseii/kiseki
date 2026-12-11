@@ -14,8 +14,8 @@
  * node-only provider.
  *
  * The one difference from Alchemy: the `eth_getLogs` limit profile is
- * per-instance, because archive is per-chain (Ethereum/Optimism true,
- * BSC false) — see `limits.ts`.
+ * per-instance, because archive depth is per-chain (Ethereum/Optimism
+ * full, BSC 10k) — see `limits.ts`.
  */
 
 import { createHash } from "node:crypto"
@@ -65,7 +65,7 @@ export const DrpcProvider = {
       }
       for (const instance of instances) {
         const instanceName = instance.suffix === "" ? `drpc-${chain}` : `drpc-${chain}-${instance.suffix}`
-        const limits = drpcLimits(instance.archive)
+        const limits = drpcLimits({ logsDepth: instance.logsDepth, stateDepth: instance.stateDepth })
         const cfg: ProviderInstanceConfig = {
           name: instanceName,
           provider: instance.provider,
@@ -79,7 +79,9 @@ export const DrpcProvider = {
                 buckets: instance.buckets,
               })),
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           ...(instance.costs === undefined ? {} : { costs: instance.costs }),
           ...(instance.counts_batch_as_one_request === undefined
             ? {}
@@ -98,7 +100,9 @@ export const DrpcProvider = {
           packageName: "@kiseki/drpc",
           chains: [chain],
           methods: instance.methods,
-          archive: instance.archive,
+          ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
           limits,
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,

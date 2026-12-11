@@ -88,7 +88,12 @@ export const createPoolAdapter = (
   return {
     name: cfg.name,
     provider: cfg.provider,
-    capability: () => ({ methods, archive: cfg.archive }),
+    capability: () => ({
+      methods,
+      ...(cfg.excludedMethods === undefined ? {} : { excludedMethods: [...cfg.excludedMethods] }),
+      logsDepth: cfg.logsDepth,
+      stateDepth: cfg.stateDepth,
+    }),
     limits: () => hooks.limits ?? [],
     weight: () => pool.weight(),
     earliestReadyAt: () => pool.earliestReadyAt(),

@@ -41,6 +41,40 @@ export type LimitKind = "block_range" | "result_count"
 export type LimitErrorMatcher = (error: JsonRpcError) => LimitKind | null
 
 /**
+ * Archive depth: how far back from head this provider can serve a
+ * historical range for the method (Topic 2, 11 Dec 2026). Archive is
+ * NOT a boolean — it differs per provider, per chain, and per data type
+ * (logs vs state), so a single flag misclassifies either way.
+ *
+ *  - `Infinity` = genesis (full archive).
+ *  - a number = sliding window: at most that many blocks back from head.
+ *  - `null` = unknown / unserved: never route a historical range there
+ *    until it is measured.
+ *
+ * (The adapter's capability carries the same pair at the instance level;
+ * the profile repeats it so the planner can read the limit and the
+ * archive capability from one declaration.)
+ */
+export type ArchiveDepth = number | null
+
+export const DEFAULT_UNMEASURED_DEPTH = 128
+
+/**
+ * Whether a provider with this depth can serve `fromBlock` when the
+ * chain head is `head`. `null` depth is eligible only for a recent
+ * range (within the unmeasured default), never for old history.
+ */
+export const isDepthEligible = (
+  depth: ArchiveDepth,
+  head: number | null,
+  fromBlock: number,
+): boolean => {
+  if (head === null) return true
+  if (depth === null) return head - fromBlock <= DEFAULT_UNMEASURED_DEPTH
+  return head - fromBlock <= depth
+}
+
+/**
  * One method's declared limits, as exported by the provider package that
  * serves it. `null` means "no observed limit / unknown", never "zero".
  */
@@ -51,13 +85,10 @@ export type MethodLimitProfile = {
   maxBlockRange: number | null
   /** Maximum results of one call, or `null` when unknown. */
   maxResults: number | null
-  /**
-   * Whether this provider can serve historical ranges for the method.
-   * (The adapter's capability `archive` flag is the same fact at the
-   * instance level; the profile repeats it so the planner can read the
-   * limit and the archive capability from one declaration.)
-   */
-  archive: boolean
+  /** Archive depth for `eth_getLogs` (logs data). See `ArchiveDepth`. */
+  logsDepth: ArchiveDepth
+  /** Archive depth for state methods (`eth_getBalance`, `eth_call`, …). */
+  stateDepth: ArchiveDepth
   /**
    * True when the provider is known to have a block-range limit whose
    * threshold is NOT consistent (Ankr `-32062`): the planner must cap

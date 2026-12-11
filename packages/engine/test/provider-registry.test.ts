@@ -11,7 +11,8 @@ const base = {
   packageName: "@kiseki/ankr",
   chains: ["ethereum"],
   methods: ["eth_*"],
-  archive: false,
+  logsDepth: 128,
+  stateDepth: 128,
   apikeys: [{ label: "a", identityDigest: digest("ankr-node", "token-1") }],
 }
 
