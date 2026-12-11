@@ -157,6 +157,19 @@ export class RuntimeNotes {
     return [...(this.methods.get(instance) ?? [])]
   }
 
+  /**
+   * Drop every note for one instance. Called when the instance is
+   * removed (a reload): it may come back with a different
+   * configuration — an archive plan that now serves the history it
+   * could not before — and must not stay blocked by proof about the
+   * old one. Notes are never persisted, so a process restart clears
+   * them all the same way.
+   */
+  clearInstance(instance: string): void {
+    this.methods.delete(instance)
+    this.nonArchive.delete(instance)
+  }
+
   clear(): void {
     this.methods.clear()
     this.nonArchive.clear()

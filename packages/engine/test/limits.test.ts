@@ -18,8 +18,11 @@ describe("matchGenericLimitError", () => {
     ).toBe("result_count")
   })
 
-  test("Ankr -32062 verbatim is a block-range limit", () => {
-    expect(matchGenericLimitError(error(-32062, "Block range is too large"))).toBe("block_range")
+  test("Ankr -32062 is NOT a limit error: it is an overshoot signal, so the generic table does not claim it", () => {
+    // Re-measured 12 Dec 2026: -32062 only fires when toBlock is past
+    // the head, never for a below-head range — splitting on it would
+    // retry a request that can never succeed.
+    expect(matchGenericLimitError(error(-32062, "Block range is too large"))).toBeNull()
   })
 
   test("Alchemy -32600 verbatim 10-block message is a block-range limit", () => {
@@ -66,7 +69,7 @@ describe("provider limit profiles", () => {
       stateDepth: Number.POSITIVE_INFINITY,
     })[0]!
     expect(limitKindFor(ankr, error(-32200, "query exceeds max results 10000"))).toBe("result_count")
-    expect(limitKindFor(ankr, error(-32062, "Block range is too large"))).toBe("block_range")
+    expect(limitKindFor(ankr, error(-32062, "Block range is too large"))).toBeNull()
     expect(limitKindFor(ankr, error(-32602, "invalid params"))).toBeNull()
     const alchemy = ALCHEMY_LIMITS[0]!
     expect(

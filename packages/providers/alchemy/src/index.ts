@@ -21,7 +21,7 @@ import {
   type ProviderInstanceConfig,
 } from "@kiseki/engine"
 import { ALCHEMY_CU } from "./costs.js"
-import { ALCHEMY_LIMITS } from "./limits.js"
+import { alchemyLimits } from "./limits.js"
 import { defaults } from "./defaults.js"
 import { matchAlchemyCapability } from "./errors.js"
 
@@ -82,10 +82,14 @@ export const AlchemyProvider = {
             : { counts_batch_as_one_request: instance.counts_batch_as_one_request }),
           ...(config.timeout_ms === undefined ? {} : { timeout_ms: config.timeout_ms }),
         }
+        const limits = alchemyLimits({
+          logsDepth: instance.logsDepth,
+          stateDepth: instance.stateDepth,
+        })
         const adapter = createPoolAdapter(cfg, deps, {
           costs: ALCHEMY_CU,
           matchCapability: matchAlchemyCapability,
-          limits: ALCHEMY_LIMITS,
+          limits,
         })
         engine.registerAdapter(instanceName, adapter)
         engine.registry.register({
@@ -97,7 +101,7 @@ export const AlchemyProvider = {
           ...(instance.excludedMethods === undefined ? {} : { excludedMethods: instance.excludedMethods }),
           logsDepth: instance.logsDepth,
           stateDepth: instance.stateDepth,
-          limits: ALCHEMY_LIMITS,
+          limits,
           apikeys: cfg.apikeys.map((key) => ({
             label: key.label,
             identityDigest: createHash("sha256")

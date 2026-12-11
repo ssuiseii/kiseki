@@ -163,7 +163,15 @@ const balanceResultSchema = z.object({
 
 type AnkrBalancePage = z.infer<typeof balanceResultSchema>
 
-/** `ankr_getAccountBalance` page size: Ankr's documented max, 10,000 assets. */
+/**
+ * `ankr_getAccountBalance` page size: Ankr's documented max, 10,000 assets.
+ * That is also the ceiling of this translation: a wallet holding more than
+ * 10,000 assets fails hard (further pages are reported, never silently
+ * dropped) instead of answering a complete list, because the translation
+ * is a single call and cannot chase `nextPageToken`. Chasing further
+ * pages would need a pool-level pagination hook, which is a separate
+ * design job and deliberately not built here.
+ */
 const ANKR_BALANCE_PAGE_SIZE = 10_000
 
 /**

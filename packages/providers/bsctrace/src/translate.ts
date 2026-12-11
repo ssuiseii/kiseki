@@ -1,9 +1,8 @@
 /**
  * Canonical namespace — ported verbatim from the old Bun repo
  * (`packages/upstream-bsctrace/src/index.ts`), with imports re-pointed at
- * `@kiseki/engine`. Comments keep their original provenance notes, including
- * references to the old repo's research notes; the code and the provider's
- * real error strings are unchanged.
+ * `@kiseki/engine`. Comments keep their original provenance notes; the code
+ * and the provider's real error strings are unchanged.
  */
 
 import {
@@ -402,21 +401,32 @@ const BSCTRACE_TOKENS_PAGE_SIZE_HEX = "0x64"
 
 /**
  * Maximum token pages chased for one `getAccountBalance` item: 100 pages
- * at 100 tokens = 10,000 tokens. A wallet past that still fails hard in
- * `mapResponse` (`assertGroupComplete`) instead of answering partial.
+ * at 100 tokens = 10,000 tokens in principle — but the upstream ignores
+ * the `page` parameter entirely (measured 12 Dec 2026: pages 1, 2 and 3
+ * byte-identical), so in practice the merged set never grows past the
+ * first 100 tokens and the effective service limit is 100 ERC-20
+ * tokens, not 10,000. A wallet past that still fails hard in
+ * `mapResponse` (`assertGroupComplete`) instead of answering partial;
+ * the chase just costs up to 100 identical upstream calls before it
+ * fails. Stopping early when a page repeats the previous one would
+ * cut that cost to 2 calls without changing the answer, but that
+ * early abort is a separate decision and is not implemented here.
  */
 const BSCTRACE_BALANCE_MAX_TOKEN_PAGES = 100
 
 type Erc20Detail = z.infer<typeof erc20DetailSchema>
 
 /**
- * Merge `getTokensByAddress` pages into one ERC-20 set. Pages are disjoint
- * by construction (page N holds items (N-1)*pageSize..N*pageSize-1); the
- * dedupe by lowercase contract address only guards against a page that
- * repeats the previous one — which the 2026-12-06 measurement never ruled
- * out for `page=2`. The reported total is the largest `totalCount` seen
- * across pages (it should be identical on every page; the max guards
- * against tokens arriving between fetches).
+ * Merge `getTokensByAddress` pages into one ERC-20 set. Pages are
+ * disjoint by construction on a working pager (page N holds items
+ * (N-1)*pageSize..N*pageSize-1) — but this upstream ignores the `page`
+ * parameter, so page 2 repeats page 1 exactly (measured 12 Dec 2026:
+ * pages 1-3 byte-identical, merged set stays at 100 contracts). The
+ * dedupe by lowercase contract address therefore does real work here:
+ * it keeps the merged set at the true 100 instead of triple-counting.
+ * The reported total is the largest `totalCount` seen across pages
+ * (it is identical on every page — 2,367 for the rich fixture wallet
+ * — the max only guards against tokens arriving between fetches).
  */
 const mergeErc20Pages = (
   bodies: readonly unknown[],
@@ -442,11 +452,14 @@ const mergeErc20Pages = (
  * The paging step for `getAccountBalance`: `previousBodies[0]` is the
  * native balance, the rest are token pages in fetch order. While the merged
  * ERC-20 set is short of the reported total, fetch the next page (page as
- * a decimal string, pageSize as the hex string — `page=2&pageSize=0x64`
- * measured 200 on 2026-12-06); once it covers the total, end the plan
- * with `{ done: true }` (namespace.ts `HttpPlanDone`) so no further page
- * is fetched. The first page is sent without a `page` param, exactly as
- * measured; later pages carry `page`.
+ * a decimal string, pageSize as the hex string — the upstream ignores
+ * `page`, so later pages repeat page 1 and the merged set stalls at
+ * 100 while the total stays 2,367 for the rich fixture wallet; the
+ * chase then runs to the 100-page cap and fails hard); once it covers
+ * the total, end the plan with `{ done: true }` (namespace.ts
+ * `HttpPlanDone`) so no further page is fetched. The first page is
+ * sent without a `page` param, exactly as measured; later pages carry
+ * `page`.
  */
 const nextTokensPage =
   (address: string) =>

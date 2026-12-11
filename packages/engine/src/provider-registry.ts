@@ -79,6 +79,17 @@ export class ProviderRegistry {
         }
       }
     }
+    // The deny list is validated exactly like the allow list: a typo
+    // there fails the same way at startup instead of silently
+    // narrowing (or widening, when the typo never matches) coverage
+    // at runtime. An exclusion that matches a blocked method is
+    // harmless — it only narrows coverage — so blocked methods are
+    // not checked here.
+    for (const pattern of excludedMethods ?? []) {
+      if (!isValidMethodPattern(pattern)) {
+        throw new Error(`provider ${name}: invalid excluded method pattern ${JSON.stringify(pattern)}`)
+      }
+    }
     for (const key of apikeys) {
       const seenDigest = this.labelToDigest.get(key.label)
       if (seenDigest !== undefined && seenDigest !== key.identityDigest) {

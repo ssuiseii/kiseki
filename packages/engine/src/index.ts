@@ -99,6 +99,7 @@ export {
   DENSITY_SAFETY_FACTOR,
   MAX_CHUNK_BLOCKS,
   UNKNOWN_RANGE_LIMIT_CHUNK_CAP,
+  chunkWidthFor,
   planGetLogs,
 } from "./planner.js"
 

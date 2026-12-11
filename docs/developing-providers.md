@@ -63,6 +63,13 @@ export const DrpcProvider = {
     const registered: string[] = []
     for (const chain of config.chains) {
       const instanceName = `drpc-${chain}`
+      // Archive depth is per-chain for dRPC, not a boolean: Ethereum
+      // and Optimism are full archive, BSC is not (10,000 blocks,
+      // conservative). The real package reads these from its defaults.
+      const depths =
+        chain === "bsc"
+          ? { logsDepth: 10_000, stateDepth: 10_000 }
+          : { logsDepth: Number.POSITIVE_INFINITY, stateDepth: Number.POSITIVE_INFINITY }
       const cfg: ProviderInstanceConfig = {
         name: instanceName,
         provider: "drpc",
@@ -74,15 +81,22 @@ export const DrpcProvider = {
           buckets: [{ capacity: 500, refill_per_second: 500 }],
         })),
         methods: ["eth_*", "trace_*", "debug_traceTransaction"],
-        // Archive is per-chain for dRPC (true on Ethereum/Optimism,
-        // false on BSC); the real package reads it from its defaults.
-        archive: true,
+        excludedMethods: [
+          "eth_newFilter",
+          "eth_getFilterChanges",
+          "eth_getFilterLogs",
+          "eth_newBlockFilter",
+          "eth_newPendingTransactionFilter",
+          "txpool_*",
+        ],
+        logsDepth: depths.logsDepth,
+        stateDepth: depths.stateDepth,
         ...(config.timeout_ms === undefined ? {} : { timeout_ms: config.timeout_ms }),
       }
       const adapter = createPoolAdapter(cfg, deps, {
         costs: DRPC_CU,
         matchCapability: matchDrpcCapability,
-        limits: drpcLimits(cfg.archive),
+        limits: drpcLimits(depths),
       })
       engine.registerAdapter(instanceName, adapter)
       engine.registry.register({
@@ -91,8 +105,10 @@ export const DrpcProvider = {
         packageName: "@kiseki/drpc",
         chains: [chain],
         methods: ["eth_*", "trace_*", "debug_traceTransaction"],
-        archive: true,
-        limits: drpcLimits(cfg.archive),
+        excludedMethods: cfg.excludedMethods,
+        logsDepth: depths.logsDepth,
+        stateDepth: depths.stateDepth,
+        limits: drpcLimits(depths),
         apikeys: cfg.apikeys.map((key) => ({
           label: key.label,
           identityDigest: createHash("sha256").update(`drpc:${key.token}`).digest("hex"),
@@ -115,8 +131,7 @@ Notes on the pieces:
 - **`url_template`** supports the `{apikey}` placeholder, replaced
   with the key when the request is sent. The chain is not a
   placeholder: the instance is built once per chain, so bake it
-  into the URL (as the `network=${chain}` above does). How a key is
-  sent (path, query, header) is the provider's business — see the
+  into the URL (as the `/${chain}/` above does). How a key is sent (path, query, header) is the provider's business — see the
   named providers for the variants.
 - **`methods`** are patterns (`eth_*`, `drpc_*`, …). The router
   matches the requested method against them; a method no instance
@@ -134,7 +149,7 @@ Notes on the pieces:
 
 - **`defaults.ts`** exports a `ProviderDefaults`: the package name
   and, per chain, the instance templates (URL, method patterns,
-  archive flag, buckets). Keep anything plan-dependent out of the
+  archive depths, buckets). Keep anything plan-dependent out of the
   defaults — the `Config` narrows them at runtime.
 - **`costs.ts`** exports a `CostTable`: what one call of each
   method costs against the bucket. Costs are in the provider's own
@@ -149,7 +164,15 @@ Notes on the pieces:
 ## Declaring `eth_getLogs` limits
 
 The planner never hardcodes a provider's limits. Declare them in
-`limits.ts` as `MethodLimitProfile`s:
+`limits.ts` as `MethodLimitProfile`s. The example below is the real
+dRPC profile, measured 2026-12-09 (182 probes): a 101-block
+inclusive window passes and 102 fails, and the result cap is 20,000
+even though the provider docs say 10,000. Archive depth is not a
+boolean — declare `logsDepth` and `stateDepth` per chain
+(`Infinity` reaches genesis, a number is a sliding window back
+from the head, `null` is unknown or unserved); in the real dRPC
+package Ethereum and Optimism declare `Infinity` and BSC declares
+10,000 for both.
 
 ```ts
 import type { MethodLimitProfile } from "@kiseki/engine"
@@ -157,11 +180,17 @@ import type { MethodLimitProfile } from "@kiseki/engine"
 export const DRPC_LIMITS: readonly MethodLimitProfile[] = [
   {
     method: "eth_getLogs",
-    maxBlockRange: 100,      // inclusive max span of one call, or null when unknown
-    maxResults: 10000,       // max results of one call, or null when unknown
-    archive: true,           // historical ranges servable
+    maxBlockRange: 101,      // inclusive max span of one call, or null when unknown
+    maxResults: 20000,       // max results of one call, or null when unknown
+    logsDepth: Number.POSITIVE_INFINITY,   // how far back logs reach from head
+    stateDepth: Number.POSITIVE_INFINITY,  // how far back state reads reach
     matchLimitError: (error) => {
-      if (error.code === -32000) return "result_count"
+      if (error.code === 35 && /ranges over \d+ blocks/i.test(error.message)) {
+        return "block_range"
+      }
+      if (error.code === -32602 && /query exceeds max results \d+/i.test(error.message)) {
+        return "result_count"
+      }
       return null
     },
   },
@@ -182,9 +211,9 @@ export const DRPC_LIMITS: readonly MethodLimitProfile[] = [
   provider that reports a range limit with the generic `-32600`).
   Returning `null` means "not a limit error I recognise".
 
-A provider that declares no profile at all (like the generic
-provider) gets the same conservative treatment: 10-block chunks and
-the generic limit matcher.
+A provider that declares no profile at all (like a generic provider
+with no limits declared) gets the same conservative treatment:
+10-block chunks and the generic limit matcher.
 
 ## Serving canonical methods
 

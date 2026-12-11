@@ -76,9 +76,13 @@ have a dedicated package for.
 | --- | --- | --- |
 | `apikeys` | Yes (at least 1) | API keys, substituted into `url_template`. |
 | `chains` | Yes (at least 1) | Kiseki chain names this instance serves. |
-| `url_template` | Yes | Endpoint URL. `{apikey}` is replaced with the key when the request is sent; the chain is part of the URL itself (one instance per chain), not a placeholder. |
+| `url_template` | Yes | Endpoint URL. `{apikey}` is replaced with the key when the request is sent; `{chain}` is replaced with the chain name, so one template can serve per-chain hosts. A template without `{chain}` works unchanged — every chain shares the same URL. |
 | `methods` | Yes (at least 1) | Method patterns this instance serves, e.g. `["eth_*"]`. |
-| `archive` | No (default `false`) | Whether this endpoint serves archive (old-block) reads. |
+| `logs_depth` | No | How many blocks back from head this endpoint serves `eth_getLogs`: a number is a sliding window, `"full"` is genesis, `null`/absent is unknown — never treated as a measured window. |
+| `state_depth` | No | Same as `logs_depth`, for state methods (`eth_getBalance`, `eth_call`, and the like). |
+| `max_block_range` | No | Maximum `eth_getLogs` block range this endpoint serves, when the operator knows it. |
+| `max_results` | No | Maximum `eth_getLogs` results this endpoint returns, when the operator knows it. |
+| `buckets` | No | Rate-limit buckets per key, as `[{capacity, refill_per_second}]`; default is one bucket of 100 credits refilling at 10 per second. |
 | `timeout_ms` | No | Per-instance timeout override, in milliseconds. |
 
 ```yaml
@@ -89,12 +93,16 @@ plugins:
       chains: ["zksync"]
       url_template: "https://my-node.example/rpc/zksync/{apikey}"
       methods: ["eth_*"]
-      archive: false
 ```
 
-A generic provider declares no `eth_getLogs` limit profile, so the
-planner treats it conservatively (10-block chunks) — see
-[getlogs.md](getlogs.md).
+Unless the operator declares `max_block_range`/`max_results`, a
+generic provider has no `eth_getLogs` limit profile, so the planner
+treats it conservatively (10-block chunks) — see
+[getlogs.md](getlogs.md). Chunked `eth_getLogs` needs the chain head,
+which is fetched by sending `eth_blockNumber` to a provider chosen
+for its `eth_getLogs` coverage: what matters is whether the endpoint
+behind the instance actually answers `eth_blockNumber`, not whether
+the method is listed in `methods`.
 
 ## Secrets: `${VAR}`
 
@@ -108,10 +116,16 @@ the loaded config with every token replaced by `[redacted]`.
 ## CLI flags
 
 ```sh
-pnpm run start -- --config kiseki.yaml --port 8181 --host 127.0.0.1
-pnpm run start -- --expand   # print the redacted config, then exit
-pnpm run start -- --watch    # enable live plugin reloading
+pnpm run start --config /home/horikita/kiseki/kiseki.yaml --port 8181 --host 127.0.0.1
+pnpm run start --expand   # print the redacted config, then exit
+pnpm run start --watch    # enable live plugin reloading
 ```
+
+No literal `--` separator before the flags: the CLI rejects it as
+an unknown argument. The config path must be absolute (or
+`../../kiseki.yaml` from the repo root): `pnpm --filter` runs with
+`apps/gateway` as the working directory, so a relative `kiseki.yaml`
+fails with `ENOENT`.
 
 | Flag | Meaning |
 | --- | --- |

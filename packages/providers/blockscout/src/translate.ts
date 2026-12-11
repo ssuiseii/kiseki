@@ -1,9 +1,8 @@
 /**
  * Canonical namespace — ported verbatim from the old Bun repo
  * (`packages/upstream-blockscout/src/index.ts`), with imports re-pointed at
- * `@kiseki/engine`. Comments keep their original provenance notes, including
- * references to the old repo's research notes; the code and the provider's
- * real error strings are unchanged.
+ * `@kiseki/engine`. Comments keep their original provenance notes; the code
+ * and the provider's real error strings are unchanged.
  */
 
 import {
@@ -453,6 +452,25 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
     },
   },
 
+  // No `kiseki_getAccountBalance` translation: the native balance below
+  // is served, but the token list it needs comes from the upstream
+  // `token-balances` endpoint, whose behaviour differs per chain
+  // (re-measured 12 Dec 2026, keyless, per-chain public hosts). The
+  // universal host is dead without a key (HTTP 402 on every chain).
+  // Ethereum fails for every wallet tested, including a near-empty
+  // one (HTTP 500 in 0.85s) — the endpoint itself is broken there,
+  // not merely slow for large wallets — so Ethereum stays unserved.
+  // Polygon and Base answer a rich wallet (1,247 and 3,550 tokens)
+  // but hang past ~126s (Cloudflare 524) for the burn address, so
+  // serving them is undecided. Arbitrum, Optimism and zkSync answer
+  // both wallets completely, worst success 29.77s for ~18,700 tokens,
+  // so they are servable with a client timeout of at least 30s — but
+  // no translation is added here; that is a per-chain serving
+  // decision, and any timeout or 524/500 must fail hard, never answer
+  // partial, since the endpoint returns no total to verify against.
+  // One quirk for a future translation: two items in the Base rich
+  // wallet answer carry `token: null`. Use `kiseki_getNativeBalance`
+  // for the native balance alone.
   {
     canonical: "kiseki_getNativeBalance",
     upstream: "blockscout_getNativeBalance",

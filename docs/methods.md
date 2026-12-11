@@ -150,7 +150,13 @@ timestamp?}`. `to` is `null` for a contract-creation transaction.
 
 Native balance plus the complete token list for an address. The
 list is provably complete or the call fails — a partial list is
-never returned silently.
+never returned silently. Ankr answers at most 10,000 assets in one
+call, so a wallet holding more than that fails hard instead of
+answering a partial list. Blockscout does not serve this method:
+its `token-balances` endpoint timed out (>20–50s) on Ethereum
+(measured 5–6 Dec 2026) while answering in 1.5–2.5s on Polygon,
+zkSync, and Arbitrum, so it stays unserved there until re-measured;
+use `kiseki_getNativeBalance` for the native balance alone.
 
 Params: `address` (required).
 

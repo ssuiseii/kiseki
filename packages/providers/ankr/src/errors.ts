@@ -9,7 +9,11 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
  *    handled here to make the Ankr contract explicit.
  *  - `-32075` — `"Method disabled, reason: restricted by blockchain schema"`.
  *    Ankr-specific: the method exists but is disabled for this deployment/plan.
- *    This is the only real plan/entitlement gate observed.
+ *  - `-32053` — `"API key is not allowed to access method"`. A second
+ *    plan/entitlement gate: the method exists, but this key or plan may
+ *    not call it (measured on `trace_*` and `debug_*`). It depends on
+ *    the key and plan, so it is handled here reactively, never as a
+ *    static exclusion — a different key may be allowed.
  *
  * Everything else MUST stay `null` so the generic table (or the final
  * passthrough) handles it. In particular:
@@ -18,6 +22,9 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
  *    a CLIENT error. Matching it as `method` would regroup the item and burn
  *    another 700 credits for a request that can never succeed.
  *  - `-32603` "internal error" with a trace id is not a capability statement.
+ *    The same holds for a single `-32603` seen on `eth_subscribe` over
+ *    HTTP: subscribing is not an HTTP method, so that observation is a
+ *    transport artefact, not a statement about the method.
  *  - `-32090` rate limit arrives with HTTP 429 and is already classified by the
  *    engine before any matcher runs.
  *  - `execution reverted`, `nonce too low`, … are domain answers.
@@ -27,10 +34,12 @@ import { isMethodNotFound, type CapabilityErrorMatcher } from "@kiseki/engine"
  * and an unverified pattern here would be actively harmful.
  */
 const METHOD_DISABLED_CODE = -32075
+const METHOD_NOT_ALLOWED_CODE = -32053
 
 export const matchAnkrCapability: CapabilityErrorMatcher = (error) => {
   if (isMethodNotFound(error)) return "method"
   if (error.code === METHOD_DISABLED_CODE) return "method"
+  if (error.code === METHOD_NOT_ALLOWED_CODE) return "method"
   // No Ankr-specific archive signature beyond the generic ones; null means "not
   // mine", and composeMatchers then runs the generic table.
   return null
