@@ -1,9 +1,9 @@
---- name: kiseki-rpc description: Send JSON-RPC requests to a running Kiseki proxy — standard eth_* methods, trace_*/debug_* on some chains, and the twelve canonical kiseki_* methods — with copy-paste examples and per-chain coverage. Use this skill whenever you need onchain data through Kiseki, before making a Kiseki request, fetching eth_getLogs, or using any method whose name starts with kiseki_. Never guess the request format, parameter shapes, or which chains a method supports: this skill is the only source of truth — there is no other documentation available to you. Send one request at a time; batch arrays are rejected.
+--- name: kiseki-rpc description: Send JSON-RPC requests to a running Kiseki proxy — standard eth_* methods, trace_*/debug_* on some chains, and the thirteen canonical kiseki_* methods — with copy-paste examples and per-chain coverage. Use this skill whenever you need onchain data through Kiseki, before making a Kiseki request, fetching eth_getLogs, or using any method whose name starts with kiseki_. Never guess the request format, parameter shapes, or which chains a method supports: this skill is the only source of truth — there is no other documentation available to you. Send one request at a time; batch arrays are rejected.
 ---
 
 # Use a running Kiseki proxy
 
-Kiseki is a self-hosted EVM JSON-RPC gateway. It gives you one endpoint for many EVM chains: standard `eth_*` methods work as usual, and twelve canonical `kiseki_*` methods return explorer data in one identical shape no matter which chain you query.
+Kiseki is a self-hosted EVM JSON-RPC gateway. It gives you one endpoint for many EVM chains: standard `eth_*` methods work as usual, and thirteen canonical `kiseki_*` methods return explorer data in one identical shape no matter which chain you query.
 
 This skill is request-only. It teaches you how to call a Kiseki gateway that is already running. It does not cover running, installing, or configuring a gateway. **Everything you need is in this skill and its references.** There is no other documentation to consult — do not look for the gateway's code or configuration; you do not have it.
 
@@ -65,6 +65,7 @@ curl -X POST "http://127.0.0.1:8181/ethereum/$KISEKI_KEY" \
 | Internal transactions (value moved inside contract calls) | `kiseki_getInternalTransactionsByAddress` / `kiseki_getInternalTransactionsByTransaction` |
 | Full detail of one transaction / one block | `kiseki_getTransactionByHash` / `kiseki_getBlockByNumber` |
 | A quick activity screen before heavy history calls | `kiseki_getAddressCounters` |
+| Who created a contract, and at which block | `kiseki_getContractCreation` |
 | Execution traces | `trace_block`, `trace_transaction`, `trace_filter`, `debug_traceTransaction` — only on `ethereum`, `optimism`, `bsc`, and only where the gateway has a trace-capable provider configured (otherwise `-32601`, see below) |
 
 ## Standard methods
@@ -93,7 +94,7 @@ Upstream errors for standard methods pass through verbatim. Kiseki only adds its
 
 ## Canonical methods
 
-Twelve methods, one identical shape on every chain that serves them. Full params, copy-paste examples, and result shapes are in `references/methods.md` — read the section for the method you are calling and copy its example, changing only the values.
+Thirteen methods, one identical shape on every chain that serves them. Full params, copy-paste examples, and result shapes are in `references/methods.md` — read the section for the method you are calling and copy its example, changing only the values.
 
 | Method | What it returns |
 | --- | --- |
@@ -109,8 +110,9 @@ Twelve methods, one identical shape on every chain that serves them. Full params
 | `kiseki_getTransactionByHash` | Full detail of one transaction: status, revert reason, decoded input, and the token transfers inside it. |
 | `kiseki_getBlockByNumber` | Full detail of one block. |
 | `kiseki_getAddressCounters` | Lightweight activity counts for an address — a screening call before fetching heavy history pages. |
+| `kiseki_getContractCreation` | Who created a contract, in which transaction, and at which block. The four creation fields are all present or all `null` (no creation record). |
 
-Not every method exists on every chain. Check `references/chains.md` first: with the standard provider set, five chains serve all twelve, `bsc` serves eight (a different eight — Blockscout does not serve BSC), and the rest serve eight and no standard methods.
+Not every method exists on every chain. Check `references/chains.md` first: with the standard provider set, five chains serve all thirteen, `bsc` serves nine (a different nine — Blockscout does not serve BSC), and the rest serve nine and no standard methods.
 
 ## `eth_getLogs` limits
 

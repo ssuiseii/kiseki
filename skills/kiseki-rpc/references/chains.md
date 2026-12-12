@@ -4,25 +4,25 @@ Which methods exist on a chain depends on that chain and on the gateway's config
 
 Chain names in requests and results are Kiseki names (`ethereum`, `base`, `bsc`, …). Short aliases (`eth`, `bnb`, `matic`, …) are rejected in canonical params.
 
-## Chains with all twelve canonical methods
+## Chains with all thirteen canonical methods
 
-These chains serve all 12 `kiseki_*` methods, plus standard `eth_*` methods:
+These chains serve all 13 `kiseki_*` methods, plus standard `eth_*` methods:
 
 | Chain | Standard `eth_*` | Canonical methods |
 | --- | --- | --- |
-| `ethereum` | yes | All 12 |
-| `base` | yes | All 12 |
-| `polygon` | yes | All 12 |
-| `arbitrum` | yes | All 12 |
-| `optimism` | yes | All 12 |
+| `ethereum` | yes | All 13 |
+| `base` | yes | All 13 |
+| `polygon` | yes | All 13 |
+| `arbitrum` | yes | All 13 |
+| `optimism` | yes | All 13 |
 
-`arbitrum-one` is the same chain id as `arbitrum` (42161), but a different Kiseki chain name with different coverage: only the 8 Blockscout canonical methods, no standard `eth_*` methods.
+`arbitrum-one` is the same chain id as `arbitrum` (42161), but a different Kiseki chain name with different coverage: only the 9 Blockscout canonical methods, no standard `eth_*` methods.
 
-## `bsc`: eight canonical methods, a different eight
+## `bsc`: nine canonical methods, a different nine
 
-`bsc` serves 8 of the 12 canonical methods, plus standard `eth_*` methods. Blockscout does not serve BSC at all, so the methods only Blockscout serves are unavailable there.
+`bsc` serves 9 of the 13 canonical methods, plus standard `eth_*` methods. Blockscout does not serve BSC at all, so the methods only Blockscout serves are unavailable there.
 
-The eight available on `bsc` are:
+The nine available on `bsc` are:
 
 - `kiseki_getTokenTransfers`
 - `kiseki_getTransactionsByAddress`
@@ -32,6 +32,7 @@ The eight available on `bsc` are:
 - `kiseki_getNFTsByOwner`
 - `kiseki_getNFTMetadata`
 - `kiseki_getTransactionByHash`
+- `kiseki_getContractCreation`
 
 The four unavailable on `bsc` answer `-32601`:
 
@@ -40,30 +41,30 @@ The four unavailable on `bsc` answer `-32601`:
 - `kiseki_getBlockByNumber`
 - `kiseki_getAddressCounters`
 
-## Chains with eight canonical methods
+## Chains with nine canonical methods
 
-These chains serve 8 of the 12 canonical methods, and no standard `eth_*` methods, with the standard provider set (a generic provider configured for the chain could add standard methods):
+These chains serve 9 of the 13 canonical methods, and no standard `eth_*` methods, with the standard provider set (a generic provider configured for the chain could add standard methods):
 
 | Chain | Standard `eth_*` | Canonical methods |
 | --- | --- | --- |
-| `zksync` | no | 8 (see below) |
-| `avalanche` | no | 8 |
-| `gnosis` | no | 8 |
-| `linea` | no | 8 |
-| `scroll` | no | 8 |
-| `mantle` | no | 8 |
-| `blast` | no | 8 |
-| `mode` | no | 8 |
-| `zora` | no | 8 |
-| `sepolia` | no | 8 |
-| `base-sepolia` | no | 8 |
-| `optimism-sepolia` | no | 8 |
-| `arbitrum-sepolia` | no | 8 |
-| `polygon-amoy` | no | 8 |
+| `zksync` | no | 9 (see below) |
+| `avalanche` | no | 9 |
+| `gnosis` | no | 9 |
+| `linea` | no | 9 |
+| `scroll` | no | 9 |
+| `mantle` | no | 9 |
+| `blast` | no | 9 |
+| `mode` | no | 9 |
+| `zora` | no | 9 |
+| `sepolia` | no | 9 |
+| `base-sepolia` | no | 9 |
+| `optimism-sepolia` | no | 9 |
+| `arbitrum-sepolia` | no | 9 |
+| `polygon-amoy` | no | 9 |
 
 The last five are testnets.
 
-## Which four methods are missing on the eight-method chains
+## Which four methods are missing on the nine-method chains
 
 On the Blockscout-only chains above, these four methods are unavailable and answer `-32601`:
 
@@ -72,7 +73,7 @@ On the Blockscout-only chains above, these four methods are unavailable and answ
 - `kiseki_getNFTsByOwner`
 - `kiseki_getNFTMetadata`
 
-The eight methods available on the Blockscout-only chains are:
+The nine methods available on the Blockscout-only chains are:
 
 - `kiseki_getTokenTransfers`
 - `kiseki_getTransactionsByAddress`
@@ -82,6 +83,7 @@ The eight methods available on the Blockscout-only chains are:
 - `kiseki_getTransactionByHash`
 - `kiseki_getBlockByNumber`
 - `kiseki_getAddressCounters`
+- `kiseki_getContractCreation`
 
 ## Traces
 

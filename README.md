@@ -27,7 +27,7 @@ A request can span up to 100 blocks. Clients such as Foundry receive standard JS
 
 ### Canonical methods
 
-Kiseki exposes twelve `kiseki_*` methods that normalize explorer and account data across providers:
+Kiseki exposes thirteen `kiseki_*` methods that normalize explorer and account data across providers:
 
 * `kiseki_getTransactionsByAddress`
 
@@ -52,6 +52,8 @@ Kiseki exposes twelve `kiseki_*` methods that normalize explorer and account dat
 * `kiseki_getBlockByNumber`
 
 * `kiseki_getAddressCounters`
+
+* `kiseki_getContractCreation`
 
 Canonical methods provide consistent response shapes regardless of the upstream provider.
 
@@ -144,8 +146,8 @@ If no provider is ready, Kiseki waits for the earliest available provider to rec
 | ---------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
 | Alchemy    | Node RPC                | Standard eth_* methods on Ethereum, Base, Arbitrum, and Polygon                                  |
 | Ankr       | Node RPC + Advanced API | Standard methods and 6 canonical methods on Ethereum, Base, BSC, Polygon, Arbitrum, and Optimism |
-| Blockscout | Explorer                | 8 canonical methods; see defaults.ts for supported chains                                        |
-| BSCTrace   | Explorer                | 6 canonical methods on BSC                                                                       |
+| Blockscout | Explorer                | 9 canonical methods; see defaults.ts for supported chains                                        |
+| BSCTrace   | Explorer                | 7 canonical methods on BSC                                                                       |
 | dRPC       | Node RPC                | Standard eth_* and trace_* methods, plus debug_traceTransaction, on Ethereum, BSC, and Optimism |
 | Generic    | JSON-RPC endpoint       | Standard methods through a configurable url_template                                             |
 

@@ -321,6 +321,42 @@ const receiptDataSchema = z.object({
   gasUsed: z.number().int().min(0).optional(),
 })
 
+/* --- `contract/getContractCreation` ---------------------------------------- */
+
+/**
+ * The creation record of one address. A contract answers
+ * `{creator: {address, txn}}`; an address with no creation record
+ * (externally owned account, unused address) answers an empty
+ * `data: {}` with `code: 0` — measured 2026-12-12. The record carries
+ * no block or timestamp; those come from `tx/getDetail` for `txn`.
+ */
+const contractCreationDataSchema = z.object({
+  creator: z
+    .object({
+      address,
+      txn: hash,
+    })
+    .optional(),
+})
+
+type ContractCreation = { creator: string; transactionHash: string }
+
+/**
+ * The creation record in a `getContractCreation` body, or `null` when
+ * the upstream has none for the address. Throws on a body that is
+ * neither shape, so a shape change fails the item instead of
+ * answering a wrong `null`.
+ */
+const contractCreationFromBody = (body: unknown): ContractCreation | null => {
+  const data = envelopeData(body)
+  if (data === undefined || data === null) {
+    throw new Error("bsctrace answered an empty success for getContractCreation")
+  }
+  const parsed = contractCreationDataSchema.parse(data)
+  if (parsed.creator === undefined) return null
+  return { creator: parsed.creator.address, transactionHash: parsed.creator.txn }
+}
+
 /** Parse a single-object body: an empty success is a mapping failure, never data. */
 const parseObjectBody = <T>(body: unknown, dataSchema: z.ZodType<T>): T => {
   const data = envelopeData(body)
@@ -835,6 +871,82 @@ export const BSCTRACE_TRANSLATIONS: readonly MethodTranslation[] = [
     },
   },
 
+  {
+    canonical: "kiseki_getContractCreation",
+    upstream: "bsctrace_getContractCreation",
+    transport: "http",
+    buildHttpRequest: (params, chain) => {
+      const parsed = parseCanonicalParams("kiseki_getContractCreation", params)
+      if (parsed === undefined) return undefined
+      if (!isBsc(chain)) return undefined
+      // Two GETs when a creation record exists: the creation record
+      // names the creator and the creation transaction, and the
+      // transaction detail supplies its block and timestamp, so one
+      // canonical call returns the complete record. With no creation
+      // record the plan ends after the first GET. A malformed first
+      // body also ends the plan here, so `mapResponse` fails the item
+      // as a mapping failure instead of the step builder reporting
+      // the client's params as invalid.
+      return [
+        {
+          path: "/contract/getContractCreation",
+          query: { address: parsed.address },
+        },
+        (previousBodies: unknown[]) => {
+          let creation: ContractCreation | null
+          try {
+            creation = contractCreationFromBody(previousBodies[0])
+          } catch {
+            return { done: true }
+          }
+          if (creation === null) return { done: true }
+          return {
+            path: "/tx/getDetail",
+            query: { hash: creation.transactionHash },
+          }
+        },
+      ]
+    },
+    mapResponse: (result, params, chain) => {
+      if (!Array.isArray(result) || result.length < 1 || result.length > 2) {
+        throw new Error("expected one or two step bodies for getContractCreation")
+      }
+      const creation = contractCreationFromBody(result[0])
+      const canonicalParams = parseCanonicalParams("kiseki_getContractCreation", params)
+      if (canonicalParams === undefined) throw new Error("missing canonical params")
+      const address = canonicalAddress(canonicalParams.address)
+      if (creation === null) {
+        // No creation record upstream. That is a complete answer, not
+        // an error, and it does not prove the address is not a contract.
+        return {
+          chain,
+          address,
+          creator: null,
+          creationTransactionHash: null,
+          blockNumber: null,
+          timestamp: null,
+        }
+      }
+      if (result.length !== 2) {
+        throw new Error("bsctrace answered a partial contract creation record")
+      }
+      const detail = parseObjectBody(result[1], transactionDetailDataSchema)
+      if (detail.hash.toLowerCase() !== creation.transactionHash.toLowerCase()) {
+        throw new Error("bsctrace creation transaction detail does not match the creation hash")
+      }
+      if (detail.blockTimeStamp === undefined) {
+        throw new Error("bsctrace creation transaction detail has no timestamp")
+      }
+      return {
+        chain,
+        address,
+        creator: canonicalAddress(creation.creator),
+        creationTransactionHash: creation.transactionHash.toLowerCase(),
+        blockNumber: hexFromInt(detail.blockNumber),
+        timestamp: isoFromUnix(detail.blockTimeStamp),
+      }
+    },
+  },
 ]
 
 /* -------------------------------------------------------------------------- */
