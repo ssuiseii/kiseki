@@ -295,6 +295,27 @@ const blockBody = {
   withdrawals_count: 16,
 }
 
+// Contract creation, mapped fields verbatim (live 2026-12-12): the
+// Uniswap V2 factory address body and its creation transaction detail.
+const UNISWAP_FACTORY = "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f"
+const factoryAddressBody = {
+  coin_balance: "0",
+  creation_status: "success",
+  creation_transaction_hash:
+    "0xc31d7e7e85cab1d38ce1b8ac17e821ccd47dbde00f9d57f2bd8613bff9428396",
+  creator_address_hash: "0x9C33eaCc2F50E39940D3AfaF2c7B8246B681A374",
+  hash: UNISWAP_FACTORY,
+  implementations: [],
+  is_contract: true,
+  proxy_type: null,
+}
+const factoryCreationTxBody = {
+  hash: "0xc31d7e7e85cab1d38ce1b8ac17e821ccd47dbde00f9d57f2bd8613bff9428396",
+  block_number: 10000835,
+  timestamp: "2020-05-04T16:34:02.000000Z",
+  status: "ok",
+}
+
 // Counters, verbatim (universal host for Ethereum).
 const countersEth = {
   transactions_count: "78449",
@@ -470,6 +491,84 @@ describe("Blockscout translations", () => {
     expect(result.tokenTransfersCount).toBe("404320")
   })
 
+  test("kiseki_getContractCreation joins the address body and the creation transaction", () => {
+    const result = checkTranslation(
+      translation("kiseki_getContractCreation"),
+      [{ address: UNISWAP_FACTORY }],
+      "ethereum",
+      [factoryAddressBody, factoryCreationTxBody],
+    ) as {
+      address: string
+      creator: string
+      creationTransactionHash: string
+      blockNumber: string
+      timestamp: string
+    }
+    expect(result.address).toBe(UNISWAP_FACTORY.toLowerCase())
+    // Canonical addresses are lowercase even though the upstream checksums them.
+    expect(result.creator).toBe("0x9c33eacc2f50e39940d3afaf2c7b8246b681a374")
+    expect(result.creationTransactionHash).toBe(factoryCreationTxBody.hash)
+    expect(result.blockNumber).toBe(`0x${(10000835).toString(16)}`)
+    expect(result.timestamp).toBe("2020-05-04T16:34:02.000000Z")
+  })
+
+  test("kiseki_getContractCreation answers all null with no creation record", () => {
+    // The vitalik address body carries null creator and creation hash.
+    const result = checkTranslation(
+      translation("kiseki_getContractCreation"),
+      [{ address: VITALIK }],
+      "ethereum",
+      [addressBody],
+    ) as Record<string, unknown>
+    expect(result).toEqual({
+      chain: "ethereum",
+      address: VITALIK.toLowerCase(),
+      creator: null,
+      creationTransactionHash: null,
+      blockNumber: null,
+      timestamp: null,
+    })
+  })
+
+  test("kiseki_getContractCreation fails hard on a partial record", () => {
+    const partial = { ...factoryAddressBody, creation_transaction_hash: null }
+    expect(() =>
+      checkTranslation(
+        translation("kiseki_getContractCreation"),
+        [{ address: UNISWAP_FACTORY }],
+        "ethereum",
+        [partial],
+      ),
+    ).toThrow(/partial/)
+    // A creation record whose transaction detail never arrived is partial too.
+    expect(() =>
+      checkTranslation(
+        translation("kiseki_getContractCreation"),
+        [{ address: UNISWAP_FACTORY }],
+        "ethereum",
+        [factoryAddressBody],
+      ),
+    ).toThrow(/partial/)
+  })
+
+  test("kiseki_getContractCreation fetches the creation transaction only when one exists", () => {
+    const built = translation("kiseki_getContractCreation").buildHttpRequest!(
+      [{ address: UNISWAP_FACTORY }],
+      "ethereum",
+    )
+    expect(Array.isArray(built)).toBe(true)
+    const steps = built as unknown[]
+    expect(steps).toHaveLength(2)
+    expect((steps[0] as { path: string }).path).toBe(`/addresses/${UNISWAP_FACTORY}`)
+    const nextStep = steps[1] as (bodies: unknown[]) => unknown
+    expect(nextStep([factoryAddressBody])).toEqual({
+      path: `/transactions/${factoryCreationTxBody.hash}`,
+      refererPath: `/tx/${factoryCreationTxBody.hash}`,
+    })
+    // No creation record: end the plan, no second fetch.
+    expect(nextStep([addressBody])).toEqual({ done: true })
+  })
+
   test("a block-range filter is unservable here, never silently widened", () => {
     checkTranslationRejects(
       translation("kiseki_getTransactionsByAddress"),
@@ -478,7 +577,7 @@ describe("Blockscout translations", () => {
     )
   })
 
-  test("the table serves exactly the 8 expected methods", () => {
-    expect(BLOCKSCOUT_TRANSLATIONS).toHaveLength(8)
+  test("the table serves exactly the 9 expected methods", () => {
+    expect(BLOCKSCOUT_TRANSLATIONS).toHaveLength(9)
   })
 })

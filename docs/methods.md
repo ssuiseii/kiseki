@@ -94,6 +94,7 @@ advertises `eth_*`; the generic provider advertises whatever
 | `kiseki_getTransactionByHash` | Blockscout, BSCTrace |
 | `kiseki_getBlockByNumber` | Blockscout |
 | `kiseki_getAddressCounters` | Blockscout |
+| `kiseki_getContractCreation` | Blockscout, BSCTrace |
 
 Coverage also depends on the chain — see [chains.md](chains.md).
 A method served by no provider on the requested chain is `-32601`.
@@ -318,3 +319,30 @@ Params: `address` (required).
 
 Result: `{chain, address, transactionsCount, tokenTransfersCount,
 gasUsageCount, validationsCount}`. Counts are decimal strings.
+
+### `kiseki_getContractCreation`
+
+Who created a contract, in which transaction, and at which block.
+The creation block is the lower bound for a history or log scan of
+the contract: nothing before it can belong to the contract.
+
+Params: `address` (required).
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"kiseki_getContractCreation",
+ "params":[{"address":"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f"}]}
+```
+
+Result: `{chain, address, creator, creationTransactionHash,
+blockNumber, timestamp}`. The four creation fields are all present
+or all `null`, never a partial record: a provider that finds a
+creator but cannot complete the record fails the call instead of
+answering the part it has. All `null` means the upstream has no
+creation record for the address — an externally owned account, an
+unused address, and a genesis or predeployed contract all answer
+that way, so `null` is not proof that the address is not a
+contract. `blockNumber` is a hex quantity and `timestamp` an
+ISO-8601 instant. There are no proxy or implementation fields: not
+every provider that serves creation data can supply them, so
+including them would make the same contract a different shape per
+provider.

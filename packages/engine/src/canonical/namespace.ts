@@ -708,6 +708,51 @@ export const canonicalSchemas = {
       validationsCount: uintSchema,
     }),
   },
+
+  /**
+   * Who created a contract, in which transaction, and at which block.
+   * The creation block is the lower bound for a history or log scan of
+   * the contract: nothing before it can belong to the contract.
+   *
+   * The four creation fields are all present or all `null`, never a
+   * partial record. All `null` means the upstream has no creation
+   * record for the address — an externally owned account, an unused
+   * address, and a genesis or predeployed contract all answer that
+   * way, so `null` is not proof that the address is not a contract.
+   * A provider that finds a creator but cannot complete the record
+   * fails the call instead of answering the part it has.
+   *
+   * No proxy or implementation fields: not every provider that serves
+   * creation data can supply them, and a field that is `null` for
+   * "unknown" on one provider and `null` for "not a proxy" on another
+   * would make the same contract a different shape per provider.
+   */
+  kiseki_getContractCreation: {
+    params: singleObjectParams(z.strictObject({ address: addressSchema })),
+    result: z
+      .strictObject({
+        chain: chainSchema,
+        address: addressSchema,
+        /** The account or contract that created this contract. */
+        creator: addressSchema.nullable(),
+        creationTransactionHash: hashSchema.nullable(),
+        /** Block of the creation transaction, as a hex quantity. */
+        blockNumber: quantitySchema.nullable(),
+        timestamp: instantSchema.nullable(),
+      })
+      .refine(
+        (value) => {
+          const present = [
+            value.creator,
+            value.creationTransactionHash,
+            value.blockNumber,
+            value.timestamp,
+          ].filter((field) => field !== null).length
+          return present === 0 || present === 4
+        },
+        "creation fields must be all present or all null",
+      ),
+  },
 } as const
 
 export type CanonicalMethod = keyof typeof canonicalSchemas

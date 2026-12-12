@@ -1,5 +1,5 @@
 name: "kiseki-rpc"
 title: "Use a running Kiseki proxy"
-description: "Send JSON-RPC requests to a running Kiseki proxy — standard eth_* methods, trace_*/debug_* on some chains, and the twelve canonical kiseki_* methods — with copy-paste examples and per-chain coverage."
+description: "Send JSON-RPC requests to a running Kiseki proxy — standard eth_* methods, trace_*/debug_* on some chains, and the thirteen canonical kiseki_* methods — with copy-paste examples and per-chain coverage."
 category: "Work and knowledge"
 include_in_prompt: true
