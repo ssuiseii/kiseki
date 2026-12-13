@@ -32,11 +32,11 @@ A log request over the ceiling fails pre-flight with `-32602` and no upstream ca
 
 | `data.reason` | Meaning | `data` also carries |
 | --- | --- | --- |
-| `range_too_large` | The range spans more than 100 blocks. | `rangeBlocks`, `maxBlocks`, `maxLogs`, `maxCalls` |
-| `call_budget_exceeded` | The range would need more than 100 upstream calls. | `callsNeeded`, `maxCalls`, `maxBlocks`, `maxLogs` |
-| `log_ceiling_exceeded` | The merged result would exceed 100,000 logs. | `total`, `maxLogs`, `maxBlocks`, `maxCalls` |
+| `range_too_large` | The range spans more blocks than the ceiling for its filter kind: 10,000 blocks when filtered (address or topics), far less unfiltered (per chain). | `rangeBlocks`, `maxBlocks`, `maxLogs`, `maxCalls` |
+| `call_budget_exceeded` | Serving the range would need more than 100 upstream calls. | `callsNeeded`, `maxCalls`, `maxBlocks`, `maxLogs` |
+| `log_ceiling_exceeded` | The estimated or merged result would exceed 100,000 logs. | `total`, `maxLogs`, `maxBlocks`, `maxCalls` |
 
-Split the range into smaller requests and retry. The ceiling is 100 blocks per request — see `getlogs.md`.
+Split the range into smaller requests and retry the smaller pieces; for density, also tighten the topics. Read `maxBlocks` from the error's `data` rather than assuming a ceiling — see `getlogs.md` for the filtered and unfiltered limits.
 
 ## Retrying
 
