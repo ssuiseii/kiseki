@@ -11,8 +11,8 @@ provider's config narrows it further (see [config.md](config.md)).
 | --- | --- | --- |
 | Alchemy | `ethereum`, `base`, `arbitrum`, `polygon` | Standard `eth_*` methods only. |
 | Ankr | `ethereum`, `base`, `bsc`, `polygon`, `arbitrum`, `optimism` | Standard `eth_*` methods, plus 6 canonical methods. |
-| Blockscout | Every chain in its chain-id table (below) | 8 canonical methods. No standard methods. |
-| BSCTrace | `bsc` | 6 canonical methods. No standard methods. |
+| Blockscout | Every chain in its chain-id table (below) | 9 canonical methods. No standard methods. |
+| BSCTrace | `bsc` | 7 canonical methods. No standard methods. |
 | dRPC | `ethereum`, `bsc`, `optimism` | Standard `eth_*` and `trace_*` methods, plus `debug_traceTransaction`. Archive on Ethereum and Optimism, not on BSC. |
 | Generic | As configured | Standard methods, whatever `methods` its config lists. |
 
@@ -43,24 +43,29 @@ covered by Ankr and BSCTrace instead.
 | `kiseki_getTransactionByHash` | — | yes | yes |
 | `kiseki_getBlockByNumber` | — | yes | — |
 | `kiseki_getAddressCounters` | — | yes | — |
+| `kiseki_getContractCreation` | — | yes | yes |
 
 ## Per-chain summary
 
 | Chain | Standard `eth_*` | Canonical methods | Notes |
 | --- | --- | --- | --- |
-| `ethereum` | Alchemy, Ankr, dRPC | All 12 (Ankr + Blockscout) | |
-| `base` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | Blockscout is public-host only. |
-| `bsc` | Ankr, dRPC | 8 (Ankr + BSCTrace) | Blockscout does not serve BSC. The 4 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getInternalTransactionsByTransaction`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
-| `polygon` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | |
-| `arbitrum` | Alchemy, Ankr | All 12 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
-| `optimism` | Ankr, dRPC | All 12 (Ankr + Blockscout) | No Alchemy instance. |
-| `zksync` | — | 8 (Blockscout) | No standard node provider: standard methods need a generic provider configured for the chain. |
-| `avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`, `mode`, `zora` | — | 8 (Blockscout) | Blockscout only, universal host. |
-| `sepolia`, `base-sepolia`, `optimism-sepolia`, `arbitrum-sepolia`, `polygon-amoy` | — | 8 (Blockscout) | Testnets, Blockscout only. |
+| `ethereum` | Alchemy, Ankr, dRPC | All 13 (Ankr + Blockscout) | |
+| `base` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | Blockscout is public-host only. |
+| `bsc` | Ankr, dRPC | 9 (Ankr + BSCTrace) | Blockscout does not serve BSC. The 4 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getInternalTransactionsByTransaction`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
+| `polygon` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | |
+| `arbitrum` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
+| `optimism` | Ankr, dRPC | All 13 (Ankr + Blockscout) | No Alchemy instance. |
+| `zksync` | — | 9 (Blockscout) | No standard node provider: standard methods need a generic provider configured for the chain. |
+| `avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`, `mode`, `zora` | — | 9 (Blockscout) | Blockscout only, universal host. |
+| `sepolia`, `base-sepolia`, `optimism-sepolia`, `arbitrum-sepolia`, `polygon-amoy` | — | 9 (Blockscout) | Testnets, Blockscout only. |
 
-"All 12" means the union of Ankr's 6 and Blockscout's 8 canonical
-methods covers the whole canonical namespace on that chain. Where
-only Blockscout serves a chain, the 4 methods only Ankr serves
+"All 13" means the union of Ankr's 6 and Blockscout's 9 canonical
+methods covers the whole canonical namespace on that chain: the two
+providers overlap on `kiseki_getTokenTransfers` and
+`kiseki_getTransactionsByAddress`, so 6 + 9 − 2 = 13. On BSC the
+union of Ankr's 6 and BSCTrace's 7 is 9, because they overlap on
+four methods. Where only Blockscout serves a chain, the 4 methods
+only Ankr serves
 (`kiseki_getAccountBalance`, `kiseki_getTokenPrice`,
 `kiseki_getNFTsByOwner`, `kiseki_getNFTMetadata`) are unavailable.
 

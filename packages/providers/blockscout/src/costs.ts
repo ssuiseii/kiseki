@@ -11,6 +11,13 @@ import type { CostTable } from "@kiseki/engine"
  * instances override this to 0 in the example config.
  */
 export const BLOCKSCOUT_COSTS: CostTable = {
+  // Contract creation is two GETs when a creation record exists (the
+  // address body, then the creation transaction detail) and one GET
+  // when it does not. The cost is reserved before the first GET, when
+  // the record's existence is not yet known, so it prices the
+  // two-GET case; the no-record case over-reserves by one call, which
+  // is the safe direction for a quota bucket.
+  blockscout_getContractCreation: 40,
   "blockscout_*": 20,
 }
 

@@ -240,6 +240,31 @@ const addressSchema = z.object({
   coin_balance: decimalString,
 })
 
+/**
+ * The creation fields of an address body (`GET /addresses/{address}`).
+ * Both are `null` when the upstream has no creation record for the
+ * address: an externally owned account, an unused address, and a
+ * genesis or predeployed contract all answer that way (measured
+ * 2026-12-12 on Ethereum and Base; a factory-created contract answers
+ * with the factory as creator). Exactly one of the two being `null`
+ * is a partial record and fails the item in `mapResponse`.
+ */
+const contractCreationAddressSchema = z.object({
+  creator_address_hash: address.nullable(),
+  creation_transaction_hash: hash.nullable(),
+})
+
+/**
+ * The creation transaction detail (`GET /transactions/{hash}`), only
+ * the fields the canonical creation record needs. The timestamp is
+ * required here: without it the record would be partial.
+ */
+const creationTransactionSchema = z.object({
+  hash,
+  block_number: z.number().int().min(0),
+  timestamp: isoInstant,
+})
+
 /* -------------------------------------------------------------------------- */
 /* Pagination                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -677,6 +702,81 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
             ? {}
             : { baseFeePerGas: hexFromDecimal(parsed.base_fee_per_gas) }),
         },
+      }
+    },
+  },
+
+  {
+    canonical: "kiseki_getContractCreation",
+    upstream: "blockscout_getContractCreation",
+    transport: "http",
+    buildHttpRequest: (params, chain) => {
+      const parsed = parseCanonicalParams("kiseki_getContractCreation", params)
+      if (parsed === undefined) return undefined
+      if (chainIdFor(chain) === undefined) return undefined
+      // Two GETs when a creation record exists: the address body names
+      // the creator and the creation transaction, and the transaction
+      // detail supplies its block and timestamp, so one canonical call
+      // returns the complete record. With no creation record the plan
+      // ends after the first GET. A malformed or partial first body
+      // also ends the plan here, so `mapResponse` fails the item as a
+      // mapping failure instead of the step builder reporting the
+      // client's params as invalid.
+      return [
+        {
+          path: `/addresses/${parsed.address}`,
+          refererPath: `/address/${parsed.address}`,
+        },
+        (previousBodies: unknown[]) => {
+          const addressBody = contractCreationAddressSchema.safeParse(previousBodies[0])
+          if (!addressBody.success) return { done: true }
+          const creationHash = addressBody.data.creation_transaction_hash
+          if (addressBody.data.creator_address_hash === null || creationHash === null) {
+            return { done: true }
+          }
+          return {
+            path: `/transactions/${creationHash}`,
+            refererPath: `/tx/${creationHash}`,
+          }
+        },
+      ]
+    },
+    mapResponse: (result, params, chain) => {
+      if (!Array.isArray(result) || result.length < 1 || result.length > 2) {
+        throw new Error("expected one or two step bodies for getContractCreation")
+      }
+      const addressBody = contractCreationAddressSchema.parse(result[0])
+      const canonicalParams = parseCanonicalParams("kiseki_getContractCreation", params)
+      if (canonicalParams === undefined) throw new Error("missing canonical params")
+      const address = canonicalAddress(canonicalParams.address)
+      const creator = addressBody.creator_address_hash
+      const creationHash = addressBody.creation_transaction_hash
+      if (creator === null && creationHash === null) {
+        // No creation record upstream. That is a complete answer, not
+        // an error, and it does not prove the address is not a contract.
+        return {
+          chain,
+          address,
+          creator: null,
+          creationTransactionHash: null,
+          blockNumber: null,
+          timestamp: null,
+        }
+      }
+      if (creator === null || creationHash === null || result.length !== 2) {
+        throw new Error("blockscout answered a partial contract creation record")
+      }
+      const transaction = creationTransactionSchema.parse(result[1])
+      if (transaction.hash.toLowerCase() !== creationHash.toLowerCase()) {
+        throw new Error("blockscout creation transaction detail does not match the creation hash")
+      }
+      return {
+        chain,
+        address,
+        creator: canonicalAddress(creator),
+        creationTransactionHash: creationHash.toLowerCase(),
+        blockNumber: hexFromInt(transaction.block_number),
+        timestamp: transaction.timestamp,
       }
     },
   },

@@ -264,6 +264,34 @@ const pricePepe = {
   msg: "success",
 }
 
+// Contract creation, mapped fields verbatim (live 2026-12-12): the
+// PancakeSwap V2 factory creation record and its transaction detail.
+const PANCAKE_FACTORY = "0xca143ce32fe78f1f7019d7d551a6402fc5350c73"
+const pancakeCreation = {
+  data: {
+    creator: {
+      address: "0xdb6f5fb9311ae8885620ee893887c3d85c8293d6",
+      txn: "0x545b7a8ea077af942e8e42455b4ac76b7df87b6fcb0cbf22a38efca9b6f9a2f9",
+    },
+  },
+  code: 0,
+  msg: "success",
+}
+const pancakeCreationDetail = {
+  data: {
+    hash: "0x545b7a8ea077af942e8e42455b4ac76b7df87b6fcb0cbf22a38efca9b6f9a2f9",
+    blockNumber: 6809737,
+    blockTimeStamp: 1619164516,
+    vin: { address: "0xdb6f5fb9311ae8885620ee893887c3d85c8293d6", value: "0" },
+    vout: { address: null },
+    tokenTransfers: [],
+  },
+  code: 0,
+  msg: "success",
+}
+// No creation record: an empty data object, still code 0 (live 2026-12-12).
+const noCreation = { data: {}, code: 0, msg: "success" }
+
 describe("BSCTrace translations", () => {
   test("kiseki_getTransactionsByAddress maps two external items", () => {
     const result = checkTranslation(
@@ -637,8 +665,77 @@ describe("BSCTrace translations", () => {
     )
   })
 
+  test("kiseki_getContractCreation joins the creation record and the transaction detail", () => {
+    const result = checkTranslation(
+      translation("kiseki_getContractCreation"),
+      [{ address: PANCAKE_FACTORY }],
+      "bsc",
+      [pancakeCreation, pancakeCreationDetail],
+    ) as {
+      address: string
+      creator: string
+      creationTransactionHash: string
+      blockNumber: string
+      timestamp: string
+    }
+    expect(result.address).toBe(PANCAKE_FACTORY)
+    expect(result.creator).toBe("0xdb6f5fb9311ae8885620ee893887c3d85c8293d6")
+    expect(result.creationTransactionHash).toBe(pancakeCreationDetail.data.hash)
+    expect(result.blockNumber).toBe(`0x${(6809737).toString(16)}`)
+    expect(result.timestamp).toBe(new Date(1619164516 * 1000).toISOString())
+  })
+
+  test("kiseki_getContractCreation answers all null with no creation record", () => {
+    const result = checkTranslation(
+      translation("kiseki_getContractCreation"),
+      [{ address: DEAD }],
+      "bsc",
+      [noCreation],
+    ) as Record<string, unknown>
+    expect(result).toEqual({
+      chain: "bsc",
+      address: DEAD.toLowerCase(),
+      creator: null,
+      creationTransactionHash: null,
+      blockNumber: null,
+      timestamp: null,
+    })
+  })
+
+  test("kiseki_getContractCreation fails hard when the detail never arrived", () => {
+    expect(() =>
+      checkTranslation(
+        translation("kiseki_getContractCreation"),
+        [{ address: PANCAKE_FACTORY }],
+        "bsc",
+        [pancakeCreation],
+      ),
+    ).toThrow(/partial/)
+  })
+
+  test("kiseki_getContractCreation fetches the creation transaction only when one exists", () => {
+    const built = translation("kiseki_getContractCreation").buildHttpRequest!(
+      [{ address: PANCAKE_FACTORY }],
+      "bsc",
+    )
+    expect(Array.isArray(built)).toBe(true)
+    const steps = built as unknown[]
+    expect(steps).toHaveLength(2)
+    expect(steps[0]).toEqual({
+      path: "/contract/getContractCreation",
+      query: { address: PANCAKE_FACTORY },
+    })
+    const nextStep = steps[1] as (bodies: unknown[]) => unknown
+    expect(nextStep([pancakeCreation])).toEqual({
+      path: "/tx/getDetail",
+      query: { hash: pancakeCreationDetail.data.hash },
+    })
+    // No creation record: end the plan, no second fetch.
+    expect(nextStep([noCreation])).toEqual({ done: true })
+  })
+
   test("kiseki_getNFTsByOwner is NOT served: tokenIdNum is a count, not a tokenId", () => {
     assertTranslationAbsent(BSCTRACE_TRANSLATIONS, "kiseki_getNFTsByOwner")
-    expect(BSCTRACE_TRANSLATIONS).toHaveLength(6)
+    expect(BSCTRACE_TRANSLATIONS).toHaveLength(7)
   })
 })
