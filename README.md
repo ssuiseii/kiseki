@@ -100,15 +100,9 @@ flowchart TB
 
     subgraph provider_layer["Provider plugins"]
         direction LR
-        alchemy["Alchemy"]
-        ankr["Ankr"]
-        blockscout["Blockscout"]
-        bsctrace["BSCTrace"]
-        chainnodes["Chainnodes"]
+        providers["Node RPC providers"]
+        blockexplorer["Block explorer providers"]
         generic["Generic"]
-        infura["Infura"]
-        nodeflare["Nodeflare"]
-        tatum["Tatum"]
     end
 
     upstream[("Upstream APIs")]
@@ -117,25 +111,13 @@ flowchart TB
     gateway --> gateway_layer
     gateway_layer --> engine_layer
 
-    engine_layer --> alchemy
-    engine_layer --> ankr
-    engine_layer --> blockscout
-    engine_layer --> bsctrace
-    engine_layer --> chainnodes
+    engine_layer --> providers
+    engine_layer --> blockexplorer
     engine_layer --> generic
-    engine_layer --> infura
-    engine_layer --> nodeflare
-    engine_layer --> tatum
 
-    alchemy --> upstream
-    ankr --> upstream
-    blockscout --> upstream
-    bsctrace --> upstream
-    chainnodes --> upstream
+    providers --> upstream
+    blockexplorer --> upstream
     generic --> upstream
-    infura --> upstream
-    nodeflare --> upstream
-    tatum --> upstream
 ```
 
 Kiseki is built around a provider-agnostic engine and a plugin-based provider system.
