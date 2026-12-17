@@ -14,6 +14,8 @@ export default defineConfig({
       { find: "@kiseki/bsctrace", replacement: `${root}packages/providers/bsctrace/src/index.ts` },
       { find: "@kiseki/drpc", replacement: `${root}packages/providers/drpc/src/index.ts` },
       { find: "@kiseki/generic", replacement: `${root}packages/providers/generic/src/index.ts` },
+      { find: "@kiseki/nodeflare", replacement: `${root}packages/providers/nodeflare/src/index.ts` },
+      { find: "@kiseki/tatum", replacement: `${root}packages/providers/tatum/src/index.ts` },
       { find: "@kiseki/validationcloud", replacement: `${root}packages/providers/validationcloud/src/index.ts` },
     ],
   },

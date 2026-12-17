@@ -105,6 +105,8 @@ flowchart TB
         blockscout["Blockscout"]
         bsctrace["BSCTrace"]
         generic["Generic"]
+        nodeflare["Nodeflare"]
+        tatum["Tatum"]
     end
 
     upstream[("Upstream APIs")]
@@ -118,12 +120,16 @@ flowchart TB
     engine_layer --> blockscout
     engine_layer --> bsctrace
     engine_layer --> generic
+    engine_layer --> nodeflare
+    engine_layer --> tatum
 
     alchemy --> upstream
     ankr --> upstream
     blockscout --> upstream
     bsctrace --> upstream
     generic --> upstream
+    nodeflare --> upstream
+    tatum --> upstream
 ```
 
 Kiseki is built around a provider-agnostic engine and a plugin-based provider system.
@@ -150,6 +156,8 @@ If no provider is ready, Kiseki waits for the earliest available provider to rec
 | BSCTrace   | Explorer                | 7 canonical methods on BSC                                                                       |
 | dRPC       | Node RPC                | Standard eth_* and trace_* methods, plus debug_traceTransaction, on Ethereum, BSC, and Optimism |
 | Generic    | JSON-RPC endpoint       | Standard methods through a configurable url_template                                             |
+| Nodeflare  | Node RPC                | Standard eth_* methods, plus internal transactions by transaction, on Ethereum and BSC          |
+| Tatum      | Node RPC                | Standard eth_* and trace_* methods, plus internal transactions by transaction, on Ethereum and BSC |
 
 ## Getting started
 
@@ -327,7 +335,7 @@ apps/
 
 packages/
   engine/         Routing, quotas, registry, log planner/dispather, canonical-method contract
-  providers/      Alchemy, Ankr, Blockscout, BSCTrace, dRPC, generic
+  providers/      Alchemy, Ankr, Blockscout, BSCTrace, dRPC, generic, Nodeflare, Tatum
   testkit/        Shared provider test harness
 ```
 

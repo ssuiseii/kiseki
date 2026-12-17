@@ -229,6 +229,38 @@ export const classifyBody = (
     })
   }
 
+  // A batch answered with ONE error envelope that matches no item — the
+  // `id: null` shape a gateway returns when it rejects the batch as a
+  // whole (e.g. batches gated behind a paid plan). The rejection is
+  // about every item in the batch, so the error is classified per item
+  // through the same signature table: a proven capability mismatch
+  // regroups each item to another upstream instead of leaving the whole
+  // response unmatched, which the caller would otherwise read as a
+  // broken body and retry as provider sickness. A single-item request
+  // never reaches this branch: `matchItem` already claims the envelope
+  // for the one item.
+  if (verdicts.length === 0 && items.length > 1 && envelopes.length === 1 && !Array.isArray(parsed)) {
+    const error = asError(envelopes[0]!.error)
+    if (error !== null) {
+      for (const item of items) {
+        used.add(item.originalIndex)
+        const cap = matcher(error, item.historical)
+        if (cap !== null) {
+          const unsupported: UnsupportedItem = {
+            originalIndex: item.originalIndex,
+            method: item.method,
+            cap,
+            providerError: error,
+          }
+          verdicts.push({ kind: "capability_mismatch", item: unsupported })
+          options.onCapabilityMismatch?.(unsupported, cap)
+        } else {
+          verdicts.push({ kind: "domain_error", originalIndex: item.originalIndex, error })
+        }
+      }
+    }
+  }
+
   const missing = items.filter((item) => !used.has(item.originalIndex))
   return { verdicts, missing }
 }

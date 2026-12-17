@@ -1,0 +1,9 @@
+{
+ "from": "0x47212a2b366a8b1fe1c7c89b2ba20db9478fff30",
+ "gas": "0x5208",
+ "gasUsed": "0x5208",
+ "to": "0x40722d55aacec6444b72b5ed0d245bf40ccc8a4e",
+ "input": "0x",
+ "value": "0x11344413938896",
+ "type": "CALL"
+}

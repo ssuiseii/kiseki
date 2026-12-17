@@ -22,3 +22,11 @@ plugins:
     config:
       apikeys: []
       chains: ["bsc"]
+  - package: "@kiseki/nodeflare"
+    config:
+      apikeys: ["${NODEFLARE_KEY}"]
+      chains: ["ethereum", "bsc"]
+  - package: "@kiseki/tatum"
+    config:
+      apikeys: ["${TATUM_KEY}"]
+      chains: ["ethereum", "bsc"]

@@ -25,6 +25,8 @@ import { BlockscoutProvider } from "@kiseki/blockscout"
 import { BsctraceProvider } from "@kiseki/bsctrace"
 import { DrpcProvider } from "@kiseki/drpc"
 import { GenericProvider } from "@kiseki/generic"
+import { NodeflareProvider } from "@kiseki/nodeflare"
+import { TatumProvider } from "@kiseki/tatum"
 import { ValidationcloudProvider } from "@kiseki/validationcloud"
 
 const PluginEntrySchema = z.object({
@@ -63,6 +65,8 @@ export const PLUGIN_COMPONENTS = {
   "@kiseki/bsctrace": BsctraceProvider,
   "@kiseki/drpc": DrpcProvider,
   "@kiseki/generic": GenericProvider,
+  "@kiseki/nodeflare": NodeflareProvider,
+  "@kiseki/tatum": TatumProvider,
   "@kiseki/validationcloud": ValidationcloudProvider,
 } as const
 

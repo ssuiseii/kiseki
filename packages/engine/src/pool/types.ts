@@ -5,7 +5,13 @@ import { ApiKeyState, KeyHealthState } from "../bucket.js"
 import type { BucketSpec } from "../bucket.js"
 import type { CostResolver } from "../cost.js"
 import type { CapabilityCap, CapabilityErrorMatcher } from "../capsig.js"
-import type { HttpRequestDescriptor, HttpRequestStep, MethodTranslation } from "../canonical/namespace.js"
+import type {
+  HttpRequestDescriptor,
+  HttpRequestStep,
+  MethodTranslation,
+  RpcRequestDescriptor,
+  RpcRequestStep,
+} from "../canonical/namespace.js"
 import type { GroupItem } from "../types/group.js"
 import type { Entry, UnsupportedItem, ProviderOutcome } from "../types/outcome.js"
 
@@ -88,6 +94,21 @@ export type OutboundItem = {
    * via the JSON-RPC batch.
    */
   http?: HttpRequestDescriptor | HttpRequestStep[]
+  /**
+   * Present for a JSON-RPC plan translation: the call `buildRpcPlan`
+   * produced, or the sequential-call plan it produced (a list of steps,
+   * fixed or built from earlier step results). The item is sent as its
+   * own sequence of single-object POSTs, never folded into the batch.
+   */
+  rpcPlan?: RpcRequestDescriptor | RpcRequestStep[]
+  /**
+   * Method names this item is charged for, when one name is not enough:
+   * an RPC plan charges every step (a fixed step under its own method
+   * name, a function step under the translation's upstream name, since
+   * its method is only known once earlier results arrive). Absent = the
+   * single `method` above.
+   */
+  costNames?: string[]
 }
 
 /** A group split into "what to send" and "what was answered locally". */

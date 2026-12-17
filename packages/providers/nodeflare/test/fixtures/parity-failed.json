@@ -1,0 +1,171 @@
+[
+ {
+  "action": {
+   "from": "0x0a37018252cc3bf7a855e48e1adbc69873d08db9",
+   "callType": "call",
+   "gas": "0x8cdb0",
+   "input": "0x",
+   "to": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "error": "Reverted",
+  "result": {
+   "gasUsed": "0xbb37",
+   "output": "0x"
+  },
+  "subtraces": 3,
+  "traceAddress": [],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "callType": "staticcall",
+   "gas": "0x879e8",
+   "input": "0x",
+   "to": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "result": {
+   "gasUsed": "0xb2a",
+   "output": "0x"
+  },
+  "subtraces": 0,
+  "traceAddress": [
+   0
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "callType": "staticcall",
+   "gas": "0x85ee0",
+   "input": "0x",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "result": {
+   "gasUsed": "0x9e3",
+   "output": "0x"
+  },
+  "subtraces": 0,
+  "traceAddress": [
+   1
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "callType": "call",
+   "gas": "0x842e5",
+   "input": "0x",
+   "to": "0x238a358808379702088667322f80ac48bad5e6c4",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "error": "Reverted",
+  "result": {
+   "gasUsed": "0x51bf",
+   "output": "0x"
+  },
+  "subtraces": 1,
+  "traceAddress": [
+   2
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0x238a358808379702088667322f80ac48bad5e6c4",
+   "callType": "call",
+   "gas": "0x81d50",
+   "input": "0x",
+   "to": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "error": "Reverted",
+  "result": {
+   "gasUsed": "0x4cee",
+   "output": "0x"
+  },
+  "subtraces": 1,
+  "traceAddress": [
+   2,
+   0
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "callType": "call",
+   "gas": "0x7f008",
+   "input": "0x",
+   "to": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "error": "Reverted",
+  "result": {
+   "gasUsed": "0x3fa9",
+   "output": "0x"
+  },
+  "subtraces": 1,
+  "traceAddress": [
+   2,
+   0,
+   0
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ },
+ {
+  "action": {
+   "from": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+   "callType": "call",
+   "gas": "0x7b3a2",
+   "input": "0x",
+   "to": "0x72e09ebd9b24f47730b651889a4ed984cba53d90",
+   "value": "0x0"
+  },
+  "blockHash": "0xc921f90e29fac4271e6a258c6e902ddd85e66a44b2d995bd38a15ffe4f3a75bd",
+  "blockNumber": 139811630,
+  "result": {
+   "gasUsed": "0x1d14",
+   "output": "0x"
+  },
+  "subtraces": 0,
+  "traceAddress": [
+   2,
+   0,
+   0,
+   0
+  ],
+  "transactionHash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "transactionPosition": 3,
+  "type": "call"
+ }
+]

@@ -1,0 +1,42 @@
+{
+ "plainTransfer": {
+  "hash": "0xf738d68bf912b15d9e9baa397a218b10160cadea813505c16a4c0173e43aa82d",
+  "blockNumber": 139811635,
+  "transactionIndex": 21
+ },
+ "swap": {
+  "hash": "0xf047c4e118ceb3ce9194cc9156f353954a82ac84e7648f827816ef2f477f1903",
+  "blockNumber": 139811635,
+  "transactionIndex": 20
+ },
+ "creation": {
+  "hash": "0x65519328907242debf669db289f4957c658ca7e4b43e2101f400095d5606454b",
+  "blockNumber": 139811596,
+  "transactionIndex": 60
+ },
+ "failed": {
+  "hash": "0xb5589e418f498a3aa35613e8b72da95b23a717cfedfecc2a95716129b6e5e407",
+  "blockNumber": 139811630,
+  "transactionIndex": 3
+ },
+ "tokenTx": {
+  "hash": "0x0ddaf53e28855693cc8ad91b75f6195c2913105cb558d180e089458730583a06",
+  "blockNumber": 139811635,
+  "transactionIndex": 13
+ },
+ "contractCall": {
+  "hash": "0x085f388916af8f3d072396aa7660f8c026bc2cbdd6dea777ad3b4878da4e0d16",
+  "blockNumber": 139811635,
+  "transactionIndex": 0
+ },
+ "internalCreate": {
+  "hash": "0xeb65a68ea52ceb6e2c7859ca2a4be2a53a818b5acfad5c8c0e2b8cb97c285ffa",
+  "blockNumber": 139814062,
+  "transactionIndex": 61
+ },
+ "delegatecall": {
+  "hash": "0x891971111c905da9ed888d1dc2d9a09ed53254648256784234ecbaeb218c8022",
+  "blockNumber": 139812645,
+  "transactionIndex": 3
+ }
+}

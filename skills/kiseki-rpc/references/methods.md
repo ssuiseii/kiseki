@@ -136,7 +136,7 @@ Params: `address` (required), `pageSize`, `nextPage`.
             "pageSize":10}]}
 ```
 
-Result: `{chain, internalTransactions, nextPage}`. Each internal transaction: `{transactionHash, blockNumber, transactionIndex, index, from, to, createdContract, value: {value, valueRaw}, gasLimit, type, success, error, timestamp?}`. `to` and `createdContract` are `null` for contract creation; `error` is `null` on success. `type` is the call kind (`call`, `delegatecall`, `staticcall`, `create`, …).
+Result: `{chain, internalTransactions, nextPage}`. Each internal transaction: `{transactionHash, blockNumber, transactionIndex, index, from, to, createdContract, value: {value, valueRaw}, gasLimit, type, success, error, timestamp?}`. For contract creation `to` is `null` and `createdContract` carries the created address (it stays `null` when the creation failed). `success` is always `true` and `error` always `null` in current responses, even for internal calls that reverted — never use them to detect a reverted internal call; use `trace_transaction` or `debug_traceTransaction` with `callTracer` when frame-level failure matters. `timestamp` may be absent. `type` is the call kind (`call`, `delegatecall`, `staticcall`, `create`, `create2`, `selfdestruct`, …). Precompile calls are not listed. Items are newest-first; `index` numbers the calls of one transaction in execution order starting at 1.
 
 ## `kiseki_getInternalTransactionsByTransaction`
 

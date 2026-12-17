@@ -6,9 +6,6 @@
     "outDir": "dist",
     "rootDir": "src",
     "paths": {
-      "@kiseki/engine": [
-        "../../packages/engine/dist/index.d.ts"
-      ],
       "@kiseki/alchemy": [
         "../../packages/providers/alchemy/dist/index.d.ts"
       ],
@@ -24,8 +21,17 @@
       "@kiseki/drpc": [
         "../../packages/providers/drpc/dist/index.d.ts"
       ],
+      "@kiseki/engine": [
+        "../../packages/engine/dist/index.d.ts"
+      ],
       "@kiseki/generic": [
         "../../packages/providers/generic/dist/index.d.ts"
+      ],
+      "@kiseki/nodeflare": [
+        "../../packages/providers/nodeflare/dist/index.d.ts"
+      ],
+      "@kiseki/tatum": [
+        "../../packages/providers/tatum/dist/index.d.ts"
       ],
       "@kiseki/validationcloud": [
         "../../packages/providers/validationcloud/dist/index.d.ts"

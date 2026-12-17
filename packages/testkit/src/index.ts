@@ -80,7 +80,19 @@ export function checkTranslation(
   chain: string,
   upstreamResult: unknown,
 ): unknown {
-  if (translation.mapRequest !== undefined) {
+  if (translation.buildRpcPlan !== undefined) {
+    const plan = translation.buildRpcPlan(params, chain)
+    const planRefused =
+      plan === undefined ||
+      (Array.isArray(plan) && plan.length === 0) ||
+      (typeof plan === "object" && !Array.isArray(plan) && "unservable" in plan) ||
+      (typeof plan === "object" && !Array.isArray(plan) && "done" in plan)
+    if (planRefused) {
+      throw new Error(
+        `checkTranslation: ${translation.canonical} buildRpcPlan rejected valid params`,
+      )
+    }
+  } else if (translation.mapRequest !== undefined) {
     const mapped = translation.mapRequest(params, chain)
     if (mapped === undefined) {
       throw new Error(
@@ -111,14 +123,23 @@ export function checkTranslationRejects(
   params: readonly unknown[],
   chain: string,
 ): void {
-  const fromMap = translation.mapRequest?.(params, chain)
+  // A plan translation runs its plan; `mapRequest` is not consulted.
+  const fromMap =
+    translation.buildRpcPlan === undefined ? translation.mapRequest?.(params, chain) : undefined
   const fromHttp = translation.buildHttpRequest?.(params, chain)
+  const fromPlan = translation.buildRpcPlan?.(params, chain)
   // `{ unservable }` is also a refusal (regroup, not a send) for HTTP
-  // translations; only a concrete descriptor/step list counts as accepted.
+  // and RPC-plan translations; only a concrete descriptor/step list
+  // counts as accepted.
   const httpAccepted =
     fromHttp !== undefined &&
     !(typeof fromHttp === "object" && !Array.isArray(fromHttp) && "unservable" in fromHttp)
-  if (fromMap !== undefined || httpAccepted) {
+  const planAccepted =
+    fromPlan !== undefined &&
+    !(Array.isArray(fromPlan) && fromPlan.length === 0) &&
+    !(typeof fromPlan === "object" && !Array.isArray(fromPlan) && "unservable" in fromPlan) &&
+    !(typeof fromPlan === "object" && !Array.isArray(fromPlan) && "done" in fromPlan)
+  if (fromMap !== undefined || httpAccepted || planAccepted) {
     throw new Error(
       `checkTranslationRejects: ${translation.canonical} accepted params it should refuse`,
     )

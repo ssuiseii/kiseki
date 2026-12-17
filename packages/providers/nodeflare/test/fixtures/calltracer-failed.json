@@ -1,0 +1,80 @@
+{
+ "from": "0x0a37018252cc3bf7a855e48e1adbc69873d08db9",
+ "gas": "0x927c0",
+ "gasUsed": "0x11547",
+ "to": "0xa90105231a00a4d8047347be65b3f134b3706250",
+ "input": "0x",
+ "output": "0x",
+ "error": "execution reverted",
+ "calls": [
+  {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "gas": "0x879e8",
+   "gasUsed": "0xb2a",
+   "to": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+   "input": "0x",
+   "output": "0x",
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "gas": "0x85ee0",
+   "gasUsed": "0x9e3",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+   "gas": "0x842e5",
+   "gasUsed": "0x51bf",
+   "to": "0x238a358808379702088667322f80ac48bad5e6c4",
+   "input": "0x",
+   "output": "0x",
+   "error": "execution reverted",
+   "calls": [
+    {
+     "from": "0x238a358808379702088667322f80ac48bad5e6c4",
+     "gas": "0x81d50",
+     "gasUsed": "0x4cee",
+     "to": "0xa90105231a00a4d8047347be65b3f134b3706250",
+     "input": "0x",
+     "output": "0x",
+     "error": "execution reverted",
+     "calls": [
+      {
+       "from": "0xa90105231a00a4d8047347be65b3f134b3706250",
+       "gas": "0x7f008",
+       "gasUsed": "0x3fa9",
+       "to": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+       "input": "0x",
+       "output": "0x",
+       "error": "execution reverted",
+       "calls": [
+        {
+         "from": "0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b",
+         "gas": "0x7b3a2",
+         "gasUsed": "0x1d14",
+         "to": "0x72e09ebd9b24f47730b651889a4ed984cba53d90",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "CALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      }
+     ],
+     "value": "0x0",
+     "type": "CALL"
+    }
+   ],
+   "value": "0x0",
+   "type": "CALL"
+  }
+ ],
+ "value": "0x0",
+ "type": "CALL"
+}
