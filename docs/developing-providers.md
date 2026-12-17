@@ -254,6 +254,22 @@ Rules the engine enforces:
   sequential steps, `{ unservable: field }` when the params are
   valid but this upstream cannot represent them (the item regroups
   to another provider), or `undefined` for invalid params.
+- For `transport: "jsonrpc"` translations that need more than one
+  upstream call, implement `buildRpcPlan` instead of `mapRequest`:
+  it returns one step or a list of sequential steps, where a step is
+  `{ method, params }` or a function of the previous step results
+  returning the next step, `{ unservable: field }`, or
+  `{ done: true }` to end the plan early; `undefined` still means
+  invalid params. Steps run as single-object POSTs inside one key
+  attempt, each classified like a normal item — a step's domain
+  error or capability mismatch ends the item, a key-level signal
+  (rate limit, server error, misconfiguration) aborts the attempt
+  for the next key, restarting from step 1. `mapResponse` receives
+  the step results as an array in step order (shorter when the plan
+  ended early). Every step is charged: fixed steps under their own
+  method name, function steps under the translation's `upstream`
+  name. Use a one-step plan when the translation needs the
+  `{ unservable }` regroup that `mapRequest` cannot express.
 - A method is only advertised when its upstream method is itself
   covered by the configured method patterns.
 

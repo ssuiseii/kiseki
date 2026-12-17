@@ -29,6 +29,8 @@
     "@kiseki/drpc": "workspace:*",
     "@kiseki/engine": "workspace:*",
     "@kiseki/generic": "workspace:*",
+    "@kiseki/nodeflare": "workspace:*",
+    "@kiseki/tatum": "workspace:*",
     "@kiseki/validationcloud": "workspace:*",
     "cordis": "^4.0.0-rc.15",
     "hono": "^4.13.19",

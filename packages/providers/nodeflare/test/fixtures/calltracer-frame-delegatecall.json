@@ -1,0 +1,992 @@
+{
+ "from": "0x5aec1c8dfdae50ce01495646280c16a421e51dc2",
+ "gas": "0xca6e9",
+ "gasUsed": "0x87eba",
+ "to": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+ "input": "0x",
+ "output": "0x",
+ "calls": [
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0xb8cd6",
+   "gasUsed": "0x9e3",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0xb817f",
+   "gasUsed": "0x2966",
+   "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+   "input": "0x",
+   "output": "0x",
+   "calls": [
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0xb48ee",
+     "gasUsed": "0x903",
+     "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+     "input": "0x5c60da1b",
+     "output": "0x",
+     "type": "STATICCALL"
+    },
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0xb350b",
+     "gasUsed": "0xa55",
+     "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+     "input": "0x",
+     "output": "0x",
+     "value": "0x0",
+     "type": "DELEGATECALL"
+    }
+   ],
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0xb4313",
+   "gasUsed": "0x213",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0xb3308",
+   "gasUsed": "0x5ff2",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "value": "0x0",
+   "type": "CALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0xad20b",
+   "gasUsed": "0x1e89b",
+   "to": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+   "input": "0x",
+   "output": "0x",
+   "calls": [
+    {
+     "from": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+     "gas": "0xa8a41",
+     "gasUsed": "0x1c9de",
+     "to": "0x16588be41c6004d36c338d6afe3ec517d45b778f",
+     "input": "0x",
+     "output": "0x",
+     "calls": [
+      {
+       "from": "0x16588be41c6004d36c338d6afe3ec517d45b778f",
+       "gas": "0x9b077",
+       "gasUsed": "0xb45e",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x988c7",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x9862f",
+         "gasUsed": "0xb0a2",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "calls": [
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x94bb0",
+           "gasUsed": "0x128f",
+           "to": "0x9fc74be63f3589485b2423984a7a0557e0cf700a",
+           "input": "0x",
+           "output": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x924ef",
+           "gasUsed": "0x1b74",
+           "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+           "input": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x907ce",
+           "gasUsed": "0x13a4",
+           "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+           "input": "0x",
+           "type": "STATICCALL"
+          }
+         ],
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0x16588be41c6004d36c338d6afe3ec517d45b778f",
+       "gas": "0x8fb83",
+       "gasUsed": "0x9e3",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0x16588be41c6004d36c338d6afe3ec517d45b778f",
+       "gas": "0x8eeb2",
+       "gasUsed": "0x3d20",
+       "to": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+       "input": "0x",
+       "calls": [
+        {
+         "from": "0x1b81d678ffb9c0263b24a97847620c99d213eb14",
+         "gas": "0x8bcc4",
+         "gasUsed": "0x2d72",
+         "to": "0x55d398326f99059ff775485246999027b3197955",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "CALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0x16588be41c6004d36c338d6afe3ec517d45b778f",
+       "gas": "0x8b00d",
+       "gasUsed": "0x213",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      }
+     ],
+     "value": "0x0",
+     "type": "CALL"
+    }
+   ],
+   "value": "0x0",
+   "type": "CALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x8ee39",
+   "gasUsed": "0xa02",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "value": "0x0",
+   "type": "CALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x8d507",
+   "gasUsed": "0x63e",
+   "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+   "input": "0x",
+   "output": "0x",
+   "calls": [
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x8b0c5",
+     "gasUsed": "0x133",
+     "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+     "input": "0x5c60da1b",
+     "output": "0x",
+     "type": "STATICCALL"
+    },
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x8ae30",
+     "gasUsed": "0x285",
+     "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+     "input": "0x",
+     "output": "0x",
+     "value": "0x0",
+     "type": "DELEGATECALL"
+    }
+   ],
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x8ca7d",
+   "gasUsed": "0xed9",
+   "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+   "input": "0x",
+   "output": "0x",
+   "calls": [
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x8a665",
+     "gasUsed": "0x133",
+     "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+     "input": "0x5c60da1b",
+     "output": "0x",
+     "type": "STATICCALL"
+    },
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x8a3cd",
+     "gasUsed": "0xb1d",
+     "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+     "input": "0x",
+     "output": "0x",
+     "value": "0x0",
+     "type": "DELEGATECALL"
+    }
+   ],
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x8b9b5",
+   "gasUsed": "0x65e2a",
+   "to": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+   "input": "0x",
+   "calls": [
+    {
+     "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+     "gas": "0x88253",
+     "gasUsed": "0x6493d",
+     "to": "0xa9fa1b56f4d7bd25375c2d40b4c8e36a9509e603",
+     "input": "0x",
+     "calls": [
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x7f5b0",
+       "gasUsed": "0xe0e",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x7d4ec",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x7d256",
+         "gasUsed": "0xa55",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x7e58e",
+       "gasUsed": "0x9e3",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x7d9ba",
+       "gasUsed": "0x213",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x7d50f",
+       "gasUsed": "0x8cf6",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x7b4cd",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x7b232",
+         "gasUsed": "0x8937",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "calls": [
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x78e1d",
+           "gasUsed": "0x2ef",
+           "to": "0x9fc74be63f3589485b2423984a7a0557e0cf700a",
+           "input": "0x",
+           "output": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x787ed",
+           "gasUsed": "0x404",
+           "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+           "input": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+           "gas": "0x781de",
+           "gasUsed": "0x13a4",
+           "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+           "input": "0x",
+           "type": "STATICCALL"
+          }
+         ],
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x746d3",
+       "gasUsed": "0x64bc",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x728ca",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x72632",
+         "gasUsed": "0x6100",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x6d656",
+       "gasUsed": "0x46c1a",
+       "to": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+         "gas": "0x69e58",
+         "gasUsed": "0x44ed7",
+         "to": "0xad11e6ab40e16c5475cb512bcaeefaa34062096a",
+         "input": "0x",
+         "output": "0x",
+         "calls": [
+          {
+           "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+           "gas": "0x662ba",
+           "gasUsed": "0x213",
+           "to": "0x55d398326f99059ff775485246999027b3197955",
+           "input": "0x",
+           "output": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+           "gas": "0x642cd",
+           "gasUsed": "0xd6a7",
+           "to": "0x2a9ea6526dd711308f18926a91db13d1e354a774",
+           "input": "0x",
+           "calls": [
+            {
+             "from": "0x2a9ea6526dd711308f18926a91db13d1e354a774",
+             "gas": "0x60c10",
+             "gasUsed": "0xb84c",
+             "to": "0x8157a9d65807521fbb8db8f37eeecefdd247e9b1",
+             "input": "0x",
+             "calls": [
+              {
+               "from": "0x8157a9d65807521fbb8db8f37eeecefdd247e9b1",
+               "gas": "0x5e89a",
+               "gasUsed": "0xac47",
+               "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "input": "0x",
+               "output": "0x",
+               "calls": [
+                {
+                 "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                 "gas": "0x5d00a",
+                 "gasUsed": "0x133",
+                 "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+                 "input": "0x5c60da1b",
+                 "output": "0x",
+                 "type": "STATICCALL"
+                },
+                {
+                 "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                 "gas": "0x5cd6e",
+                 "gasUsed": "0xa888",
+                 "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+                 "input": "0x",
+                 "output": "0x",
+                 "calls": [
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x5af14",
+                   "gasUsed": "0x2ef",
+                   "to": "0x9fc74be63f3589485b2423984a7a0557e0cf700a",
+                   "input": "0x",
+                   "output": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x5a90a",
+                   "gasUsed": "0x13a4",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x59399",
+                   "gasUsed": "0x404",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x58d8a",
+                   "gasUsed": "0x13a4",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  }
+                 ],
+                 "value": "0x0",
+                 "type": "DELEGATECALL"
+                }
+               ],
+               "value": "0x0",
+               "type": "CALL"
+              }
+             ],
+             "value": "0x0",
+             "type": "CALL"
+            }
+           ],
+           "value": "0x0",
+           "type": "CALL"
+          },
+          {
+           "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+           "gas": "0x54b19",
+           "gasUsed": "0x2f234",
+           "to": "0xd275955e6e5c5597edc1f45c829b4404fb8192f6",
+           "input": "0x",
+           "calls": [
+            {
+             "from": "0xd275955e6e5c5597edc1f45c829b4404fb8192f6",
+             "gas": "0x52404",
+             "gasUsed": "0x63e",
+             "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+             "input": "0x",
+             "output": "0x",
+             "calls": [
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x50e86",
+               "gasUsed": "0x133",
+               "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+               "input": "0x5c60da1b",
+               "output": "0x",
+               "type": "STATICCALL"
+              },
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x50bf1",
+               "gasUsed": "0x285",
+               "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+               "input": "0x",
+               "output": "0x",
+               "value": "0x0",
+               "type": "DELEGATECALL"
+              }
+             ],
+             "type": "STATICCALL"
+            },
+            {
+             "from": "0xd275955e6e5c5597edc1f45c829b4404fb8192f6",
+             "gas": "0x51adc",
+             "gasUsed": "0xed9",
+             "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+             "input": "0x",
+             "output": "0x",
+             "calls": [
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x50583",
+               "gasUsed": "0x133",
+               "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+               "input": "0x5c60da1b",
+               "output": "0x",
+               "type": "STATICCALL"
+              },
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x502ea",
+               "gasUsed": "0xb1d",
+               "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+               "input": "0x",
+               "output": "0x",
+               "value": "0x0",
+               "type": "DELEGATECALL"
+              }
+             ],
+             "type": "STATICCALL"
+            },
+            {
+             "from": "0xd275955e6e5c5597edc1f45c829b4404fb8192f6",
+             "gas": "0x5090f",
+             "gasUsed": "0x5c88",
+             "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+             "input": "0x",
+             "output": "0x",
+             "calls": [
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x4f3fd",
+               "gasUsed": "0x133",
+               "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+               "input": "0x5c60da1b",
+               "output": "0x",
+               "type": "STATICCALL"
+              },
+              {
+               "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "gas": "0x4f165",
+               "gasUsed": "0x58cc",
+               "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+               "input": "0x",
+               "output": "0x",
+               "value": "0x0",
+               "type": "DELEGATECALL"
+              }
+             ],
+             "value": "0x0",
+             "type": "CALL"
+            },
+            {
+             "from": "0xd275955e6e5c5597edc1f45c829b4404fb8192f6",
+             "gas": "0x49877",
+             "gasUsed": "0x250f8",
+             "to": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+             "input": "0x",
+             "output": "0x",
+             "calls": [
+              {
+               "from": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+               "gas": "0x463c6",
+               "gasUsed": "0xbb8",
+               "to": "0x0000000000000000000000000000000000000001",
+               "input": "0x",
+               "output": "0x",
+               "type": "STATICCALL"
+              },
+              {
+               "from": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+               "gas": "0x44d5c",
+               "gasUsed": "0x3f25",
+               "to": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+               "input": "0x",
+               "output": "0x",
+               "calls": [
+                {
+                 "from": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                 "gas": "0x42970",
+                 "gasUsed": "0x2bfc",
+                 "to": "0xc820fc1609ee89232d47e1a0988ea1bb42817b6f",
+                 "input": "0x",
+                 "output": "0x",
+                 "calls": [
+                  {
+                   "from": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                   "gas": "0x40333",
+                   "gasUsed": "0xbb8",
+                   "to": "0x0000000000000000000000000000000000000001",
+                   "input": "0x",
+                   "output": "0x",
+                   "type": "STATICCALL"
+                  }
+                 ],
+                 "value": "0x0",
+                 "type": "DELEGATECALL"
+                }
+               ],
+               "type": "STATICCALL"
+              },
+              {
+               "from": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+               "gas": "0x3ad06",
+               "gasUsed": "0x90f",
+               "to": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+               "input": "0x",
+               "output": "0x",
+               "calls": [
+                {
+                 "from": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                 "gas": "0x39c66",
+                 "gasUsed": "0x6f5",
+                 "to": "0xc820fc1609ee89232d47e1a0988ea1bb42817b6f",
+                 "input": "0x",
+                 "output": "0x",
+                 "value": "0x0",
+                 "type": "DELEGATECALL"
+                }
+               ],
+               "value": "0x0",
+               "type": "CALL"
+              },
+              {
+               "from": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+               "gas": "0x39261",
+               "gasUsed": "0xc855",
+               "to": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+               "input": "0x",
+               "calls": [
+                {
+                 "from": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                 "gas": "0x325a6",
+                 "gasUsed": "0x1df7",
+                 "to": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                 "input": "0x",
+                 "output": "0x",
+                 "calls": [
+                  {
+                   "from": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                   "gas": "0x317a1",
+                   "gasUsed": "0x1c5c",
+                   "to": "0xc820fc1609ee89232d47e1a0988ea1bb42817b6f",
+                   "input": "0x",
+                   "output": "0x",
+                   "calls": [
+                    {
+                     "from": "0xe2588c219697f520757b82f5b0119d72bddc0e13",
+                     "gas": "0x2fd5c",
+                     "gasUsed": "0xbb8",
+                     "to": "0x0000000000000000000000000000000000000001",
+                     "input": "0x",
+                     "output": "0x",
+                     "type": "STATICCALL"
+                    }
+                   ],
+                   "value": "0x0",
+                   "type": "DELEGATECALL"
+                  }
+                 ],
+                 "type": "STATICCALL"
+                },
+                {
+                 "from": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+                 "gas": "0x3060c",
+                 "gasUsed": "0x4802",
+                 "to": "0x55d398326f99059ff775485246999027b3197955",
+                 "input": "0x",
+                 "output": "0x",
+                 "value": "0x0",
+                 "type": "CALL"
+                }
+               ],
+               "value": "0x0",
+               "type": "CALL"
+              },
+              {
+               "from": "0x8a0366806ef817db5fb7ce78244b0bbb9ab93ce0",
+               "gas": "0x2cb28",
+               "gasUsed": "0x697b",
+               "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+               "input": "0x",
+               "output": "0x",
+               "calls": [
+                {
+                 "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                 "gas": "0x2bf0e",
+                 "gasUsed": "0x133",
+                 "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+                 "input": "0x5c60da1b",
+                 "output": "0x",
+                 "type": "STATICCALL"
+                },
+                {
+                 "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                 "gas": "0x2bc72",
+                 "gasUsed": "0x65bc",
+                 "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+                 "input": "0x",
+                 "output": "0x",
+                 "calls": [
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x2aa5c",
+                   "gasUsed": "0x2ef",
+                   "to": "0x9fc74be63f3589485b2423984a7a0557e0cf700a",
+                   "input": "0x",
+                   "output": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x2a452",
+                   "gasUsed": "0x13a4",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x28ee1",
+                   "gasUsed": "0x404",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  },
+                  {
+                   "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+                   "gas": "0x288d2",
+                   "gasUsed": "0x13a4",
+                   "to": "0x53dba7aabde774787a1f57236b235567da8e14f4",
+                   "input": "0x",
+                   "type": "STATICCALL"
+                  }
+                 ],
+                 "value": "0x0",
+                 "type": "DELEGATECALL"
+                }
+               ],
+               "value": "0x0",
+               "type": "CALL"
+              }
+             ],
+             "value": "0x0",
+             "type": "CALL"
+            }
+           ],
+           "value": "0x0",
+           "type": "CALL"
+          },
+          {
+           "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+           "gas": "0x2627c",
+           "gasUsed": "0x9e3",
+           "to": "0x55d398326f99059ff775485246999027b3197955",
+           "input": "0x",
+           "output": "0x",
+           "type": "STATICCALL"
+          },
+          {
+           "from": "0x3d90f66b534dd8482b181e24655a9e8265316be9",
+           "gas": "0x25674",
+           "gasUsed": "0x213",
+           "to": "0x55d398326f99059ff775485246999027b3197955",
+           "input": "0x",
+           "output": "0x",
+           "type": "STATICCALL"
+          }
+         ],
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x2792c",
+       "gasUsed": "0xecc",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x26e5a",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x26bc1",
+         "gasUsed": "0xb10",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x2693b",
+       "gasUsed": "0x213",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x25a69",
+       "gasUsed": "0xcc7",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "value": "0x0",
+       "type": "CALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x23c6d",
+       "gasUsed": "0x213",
+       "to": "0x55d398326f99059ff775485246999027b3197955",
+       "input": "0x",
+       "output": "0x",
+       "type": "STATICCALL"
+      },
+      {
+       "from": "0xb44446b0c8e56988c34f7ff73ae904982b5fdda5",
+       "gas": "0x23815",
+       "gasUsed": "0x63e",
+       "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+       "input": "0x",
+       "output": "0x",
+       "calls": [
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x22e47",
+         "gasUsed": "0x133",
+         "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+         "input": "0x5c60da1b",
+         "output": "0x",
+         "type": "STATICCALL"
+        },
+        {
+         "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+         "gas": "0x22bb1",
+         "gasUsed": "0x285",
+         "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+         "input": "0x",
+         "output": "0x",
+         "value": "0x0",
+         "type": "DELEGATECALL"
+        }
+       ],
+       "type": "STATICCALL"
+      }
+     ],
+     "value": "0x0",
+     "type": "DELEGATECALL"
+    }
+   ],
+   "value": "0x0",
+   "type": "CALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x2704f",
+   "gasUsed": "0x213",
+   "to": "0x55d398326f99059ff775485246999027b3197955",
+   "input": "0x",
+   "output": "0x",
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x26c0d",
+   "gasUsed": "0x63e",
+   "to": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+   "input": "0x",
+   "output": "0x",
+   "calls": [
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x2616f",
+     "gasUsed": "0x133",
+     "to": "0x156d6dce9a4f6139a3406f1f021f1a4880de93a3",
+     "input": "0x5c60da1b",
+     "output": "0x",
+     "type": "STATICCALL"
+    },
+    {
+     "from": "0xfa273b076feb8c0fb34e554ae341082323d016a3",
+     "gas": "0x25eda",
+     "gasUsed": "0x285",
+     "to": "0xcfed6c4679297ea4889f8183bc057b4a86c64e46",
+     "input": "0x",
+     "output": "0x",
+     "value": "0x0",
+     "type": "DELEGATECALL"
+    }
+   ],
+   "type": "STATICCALL"
+  },
+  {
+   "from": "0xd2f472703c0525a8a8b19d8d90a9cace9abc958c",
+   "gas": "0x23a28",
+   "gasUsed": "0x0",
+   "to": "0x4848489f0b2bedd788c696e2d79b6b69d7484848",
+   "input": "0x",
+   "value": "0x1f609009742",
+   "type": "CALL"
+  }
+ ],
+ "value": "0x0",
+ "type": "CALL"
+}

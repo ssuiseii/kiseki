@@ -15,6 +15,8 @@ provider's config narrows it further (see [config.md](config.md)).
 | BSCTrace | `bsc` | 7 canonical methods. No standard methods. |
 | dRPC | `ethereum`, `bsc`, `optimism` | Standard `eth_*` and `trace_*` methods, plus `debug_traceTransaction`. Archive on Ethereum and Optimism, not on BSC. |
 | Generic | As configured | Standard methods, whatever `methods` its config lists. |
+| Nodeflare | `ethereum`, `bsc` | Standard `eth_*` methods, plus `kiseki_getInternalTransactionsByTransaction`. Archive on Ethereum; BSC reaches about 70M blocks back for logs and about 1.5M for state. |
+| Tatum | `ethereum`, `bsc` | Standard `eth_*` and `trace_*` methods, plus `kiseki_getInternalTransactionsByTransaction`. Archive on both chains. Free tier: 100k credits lifetime. |
 
 Blockscout's chain-id table covers 20 chains: `ethereum`,
 `optimism`, `arbitrum`, `arbitrum-one`, `base`, `polygon`, `zksync`,
@@ -25,33 +27,33 @@ universal host (`api.blockscout.com/{chainId}`), plus a public
 per-instance host for Ethereum (`eth.blockscout.com`) and Base
 (`base.blockscout.com` — public-only: the universal host is not a
 useful candidate there). Blockscout does not serve BSC — BSC is
-covered by Ankr and BSCTrace instead.
+covered by Ankr, BSCTrace, Nodeflare, and Tatum instead.
 
 ## Canonical methods by provider
 
-| Method | Ankr | Blockscout | BSCTrace |
-| --- | --- | --- | --- |
-| `kiseki_getTokenTransfers` | yes | yes | yes |
-| `kiseki_getTransactionsByAddress` | yes | yes | yes |
-| `kiseki_getAccountBalance` | yes | — | yes |
-| `kiseki_getNativeBalance` | — | yes | yes |
-| `kiseki_getTokenPrice` | yes | — | yes |
-| `kiseki_getNFTsByOwner` | yes | — | — |
-| `kiseki_getNFTMetadata` | yes | — | — |
-| `kiseki_getInternalTransactionsByAddress` | — | yes | — |
-| `kiseki_getInternalTransactionsByTransaction` | — | yes | — |
-| `kiseki_getTransactionByHash` | — | yes | yes |
-| `kiseki_getBlockByNumber` | — | yes | — |
-| `kiseki_getAddressCounters` | — | yes | — |
-| `kiseki_getContractCreation` | — | yes | yes |
+| Method | Ankr | Blockscout | BSCTrace | Nodeflare | Tatum |
+| --- | --- | --- | --- | --- | --- |
+| `kiseki_getTokenTransfers` | yes | yes | yes | — | — |
+| `kiseki_getTransactionsByAddress` | yes | yes | yes | — | — |
+| `kiseki_getAccountBalance` | yes | — | yes | — | — |
+| `kiseki_getNativeBalance` | — | yes | yes | — | — |
+| `kiseki_getTokenPrice` | yes | — | yes | — | — |
+| `kiseki_getNFTsByOwner` | yes | — | — | — | — |
+| `kiseki_getNFTMetadata` | yes | — | — | — | — |
+| `kiseki_getInternalTransactionsByAddress` | — | yes | — | — | — |
+| `kiseki_getInternalTransactionsByTransaction` | — | yes | — | yes | yes |
+| `kiseki_getTransactionByHash` | — | yes | yes | — | — |
+| `kiseki_getBlockByNumber` | — | yes | — | — | — |
+| `kiseki_getAddressCounters` | — | yes | — | — | — |
+| `kiseki_getContractCreation` | — | yes | yes | — | — |
 
 ## Per-chain summary
 
 | Chain | Standard `eth_*` | Canonical methods | Notes |
 | --- | --- | --- | --- |
-| `ethereum` | Alchemy, Ankr, dRPC | All 13 (Ankr + Blockscout) | |
+| `ethereum` | Alchemy, Ankr, dRPC, Nodeflare, Tatum | All 13 (Ankr + Blockscout) | |
 | `base` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | Blockscout is public-host only. |
-| `bsc` | Ankr, dRPC | 9 (Ankr + BSCTrace) | Blockscout does not serve BSC. The 4 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getInternalTransactionsByTransaction`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
+| `bsc` | Ankr, dRPC, Nodeflare, Tatum | 10 (Ankr + BSCTrace + Nodeflare/Tatum) | Blockscout does not serve BSC. The 3 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
 | `polygon` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | |
 | `arbitrum` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
 | `optimism` | Ankr, dRPC | All 13 (Ankr + Blockscout) | No Alchemy instance. |
@@ -64,7 +66,8 @@ methods covers the whole canonical namespace on that chain: the two
 providers overlap on `kiseki_getTokenTransfers` and
 `kiseki_getTransactionsByAddress`, so 6 + 9 − 2 = 13. On BSC the
 union of Ankr's 6 and BSCTrace's 7 is 9, because they overlap on
-four methods. Where only Blockscout serves a chain, the 4 methods
+four methods; Nodeflare and Tatum add
+`kiseki_getInternalTransactionsByTransaction` on top, for 10. Where only Blockscout serves a chain, the 4 methods
 only Ankr serves
 (`kiseki_getAccountBalance`, `kiseki_getTokenPrice`,
 `kiseki_getNFTsByOwner`, `kiseki_getNFTMetadata`) are unavailable.

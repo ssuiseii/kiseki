@@ -1,0 +1,23 @@
+[
+ {
+  "action": {
+   "from": "0xa317ca706213dd492041b846346be4f739798e7e",
+   "gas": "0xd21a1",
+   "init": "0x",
+   "value": "0x0",
+   "creationMethod": "create"
+  },
+  "blockHash": "0x552b386fa36bb950fac4fad5744610de3563c8c8c9d4dc45b1071a9b9d2a4963",
+  "blockNumber": 139811596,
+  "result": {
+   "address": "0x67e948f013795dfb4169ce6b902b79267b4ac9c7",
+   "code": "0x",
+   "gasUsed": "0x82453"
+  },
+  "subtraces": 0,
+  "traceAddress": [],
+  "transactionHash": "0x65519328907242debf669db289f4957c658ca7e4b43e2101f400095d5606454b",
+  "transactionPosition": 60,
+  "type": "create"
+ }
+]

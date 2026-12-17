@@ -1,7 +1,7 @@
 import type { MisconfiguredState } from "../adapter.js"
 import { KeyHealthState } from "../bucket.js"
 import { getText, postJson, type PostJsonOptions } from "../http.js"
-import { canonicalMappingFailed, canonicalTransportUnsupported, invalidCanonicalParams, isCanonicalDomainError, isHttpPlanDone, isUnservableRequest, unservableParams, type HttpRequestDescriptor, type HttpRequestResult, type HttpRequestStep, type MethodTranslation } from "../canonical/namespace.js"
+import { canonicalMappingFailed, canonicalTransportUnsupported, invalidCanonicalParams, isCanonicalDomainError, isHttpPlanDone, isRpcPlanDone, isUnservableRequest, unservableParams, type HttpRequestDescriptor, type HttpRequestResult, type HttpRequestStep, type MethodTranslation, type RpcRequestDescriptor, type RpcRequestResult, type RpcRequestStep } from "../canonical/namespace.js"
 import { classifyBody, classifyResponse, classifyRest, verdictToEntry, type ItemVerdict } from "../result.js"
 import type { AttemptCtx, Group } from "../types/group.js"
 import type { Entry, UnsupportedItem, ProviderOutcome } from "../types/outcome.js"
@@ -257,9 +257,81 @@ export class ApikeyPool {
         continue
       }
 
+      // A plan translation runs its plan; `mapRequest` is not consulted
+      // (namespace.ts). The branch mirrors the HTTP one above: the plan
+      // is stored, not executed here — `tryRpcPlanItem` runs it, one
+      // step at a time, inside one key attempt.
+      if (translation.buildRpcPlan !== undefined) {
+        let built: RpcRequestResult
+        try {
+          built = translation.buildRpcPlan(item.params, group.chain)
+        } catch (error) {
+          // A throwing builder is a package bug. Treat it as invalid
+          // params rather than letting one item take down the whole batch.
+          built = undefined
+          this.logMappingFailure(item.method, "buildRpcPlan", error)
+        }
+
+        if (built === undefined || (Array.isArray(built) && built.length === 0)) {
+          // An empty plan is a package bug: a builder that returns no
+          // call at all is answered like one that returned invalid params.
+          if (Array.isArray(built)) {
+            this.logMappingFailure(item.method, "buildRpcPlan", new Error("empty step list"))
+          }
+          preAnswered.push({
+            originalIndex: item.originalIndex,
+            ok: false,
+            error: invalidCanonicalParams(item.method),
+            final: true,
+          })
+          continue
+        }
+
+        if (isRpcPlanDone(built)) {
+          // `{ done: true }` is only meaningful from a step function
+          // inside a plan (namespace.ts `RpcPlanDone`): a top-level
+          // builder returning it is a package bug, answered like
+          // invalid params.
+          this.logMappingFailure(item.method, "buildRpcPlan", new Error("top-level done"))
+          preAnswered.push({
+            originalIndex: item.originalIndex,
+            ok: false,
+            error: invalidCanonicalParams(item.method),
+            final: true,
+          })
+          continue
+        }
+
+        if ("unservable" in built) {
+          unservable.push({
+            originalIndex: item.originalIndex,
+            method: item.method,
+            cap: "params",
+            providerError: unservableParams(item.method, built.unservable),
+          })
+          continue
+        }
+
+        // Charge every step: a fixed step under its own method name, a
+        // function step under the translation's upstream name (its method
+        // is only known once earlier results arrive).
+        const steps: RpcRequestStep[] = Array.isArray(built) ? built : [built]
+        send.push({
+          item,
+          method: translation.upstream,
+          params: item.params,
+          rpcPlan: built,
+          costNames: steps.map((step) =>
+            typeof step === "function" ? translation.upstream : step.method,
+          ),
+        })
+        continue
+      }
+
       const mapper = translation.mapRequest
       if (mapper === undefined) {
-        // A "jsonrpc" translation without a mapper is a package bug.
+        // A "jsonrpc" translation without a mapper (and without a plan)
+        // is a package bug.
         this.logMappingFailure(item.method, "mapRequest", new Error("missing mapRequest"))
         preAnswered.push({
           originalIndex: item.originalIndex,
@@ -422,7 +494,13 @@ export class ApikeyPool {
     // the group was empty): no key is charged and no request leaves the process.
     // Those answers are final domain errors, never mismatches.
     if (prepared.send.length === 0) return this.poolOutcome([], prepared, group.chain)
-    const costNames = prepared.send.map((outbound) => outbound.method)
+    // An RPC plan item contributes one cost name per step (types.ts
+    // `costNames`); every other item contributes its single method. The
+    // eligibility floor stays the most expensive single name, so a plan
+    // is gated on its priciest step, not on its sum.
+    const costNames = prepared.send.flatMap(
+      (outbound) => outbound.costNames ?? [outbound.method],
+    )
     const tried = new Set<string>()
     const charge = this.chargeFor(costNames)
     const eligibility = this.eligibilityCost(costNames)
@@ -519,10 +597,11 @@ export class ApikeyPool {
    * transport, mapped into the outcome taxonomy. Returns either a terminal
    * outcome for the whole pool or a retry signal for the next key.
    *
-   * HTTP and JSON-RPC items share one attempt (one quota deduction): the GETs
-   * run first, then the POST batch. A key-level failure on either side aborts
-   * the attempt, so the whole group retries on the next key — the same
-   * all-or-nothing semantics a failed POST batch already has.
+   * HTTP, RPC-plan and JSON-RPC items share one attempt (one quota
+   * deduction): the GETs run first, then the plan steps, then the POST
+   * batch. A key-level failure on any side aborts the attempt, so the
+   * whole group retries on the next key — the same all-or-nothing
+   * semantics a failed POST batch already has.
    */
   private async tryKey(
     key: KeyRef,
@@ -535,13 +614,22 @@ export class ApikeyPool {
     const { logger } = deps
 
     const httpSend = prepared.send.filter((outbound) => outbound.http !== undefined)
-    const rpcSend = prepared.send.filter((outbound) => outbound.http === undefined)
+    const planSend = prepared.send.filter((outbound) => outbound.rpcPlan !== undefined)
+    const rpcSend = prepared.send.filter(
+      (outbound) => outbound.http === undefined && outbound.rpcPlan === undefined,
+    )
     const verdicts: ItemVerdict[] = []
 
     for (const outbound of httpSend) {
       const httpResult = await this.tryHttpItem(key, group, outbound)
       if (httpResult.kind === "retry") return { stop: false, reason: httpResult.reason }
       verdicts.push(httpResult.verdict)
+    }
+
+    for (const outbound of planSend) {
+      const planResult = await this.tryRpcPlanItem(key, group, outbound)
+      if (planResult.kind === "retry") return { stop: false, reason: planResult.reason }
+      verdicts.push(planResult.verdict)
     }
 
     if (rpcSend.length > 0) {
@@ -798,6 +886,294 @@ export class ApikeyPool {
         return { kind: "retry", reason: "server_error" }
       }
     }
+  }
+
+  /**
+   * The RPC plan of one item, executed step by step in ONE key attempt
+   * (namespace.ts). A single descriptor is a one-step plan; a step list
+   * runs in order, each step sent as its own single-object POST and
+   * classified on its own. A step function may end the plan early by
+   * returning `{ done: true }` (`RpcPlanDone`): the remaining steps are
+   * skipped and the results collected so far are the answer.
+   *
+   * A per-item verdict (domain error, capability mismatch) ends the
+   * item; a key-level signal (rate limit, sickness, bad config) aborts
+   * the whole attempt so the group retries on the next key — from
+   * step 1, with the earlier step results discarded. No partial answer
+   * is ever kept.
+   *
+   * On success the verdict carries the step results as an array in step
+   * order — always an array, even for a one-step plan, because a step
+   * result may itself be an array (a trace list) and the two shapes
+   * must not be confusable in `mapResponse`.
+   */
+  private async tryRpcPlanItem(
+    key: KeyRef,
+    group: Group,
+    outbound: OutboundItem,
+  ): Promise<
+    | { kind: "verdict"; verdict: ItemVerdict }
+    | { kind: "retry"; reason: RetryReason }
+  > {
+    const steps: RpcRequestStep[] = Array.isArray(outbound.rpcPlan)
+      ? outbound.rpcPlan
+      : [outbound.rpcPlan!]
+    const results: unknown[] = []
+
+    for (const step of steps) {
+      const resolved = this.resolveRpcStep(step, results, outbound)
+      if (resolved.kind === "done") {
+        // A step function ended the plan early (namespace.ts
+        // `RpcPlanDone`): the results collected so far are the whole
+        // answer. The remaining steps are skipped, not sent.
+        break
+      }
+      if (resolved.kind !== "descriptor") {
+        return { kind: "verdict", verdict: resolved.verdict }
+      }
+      const fetched = await this.fetchRpcStep(key, group, outbound, resolved.descriptor)
+      if (fetched.kind === "retry") return { kind: "retry", reason: fetched.reason }
+      if (fetched.kind === "verdict") return { kind: "verdict", verdict: fetched.verdict }
+      results.push(fetched.result)
+    }
+
+    return {
+      kind: "verdict",
+      verdict: {
+        kind: "result",
+        originalIndex: outbound.item.originalIndex,
+        result: results,
+      },
+    }
+  }
+
+  /**
+   * Resolve one RPC plan step to the call it sends. A fixed step is
+   * already a descriptor; a function step builds one from the results
+   * so far.
+   *
+   * A function that returns `undefined` — or throws, or returns a whole
+   * new plan — is a package bug answered like an invalid builder: a
+   * final domain error, no fetch for this step. `{ unservable }`
+   * regroups the whole item (cap `"params"`, no runtime note), exactly
+   * like the top-level builder returning it in `prepare()`.
+   */
+  private resolveRpcStep(
+    step: RpcRequestStep,
+    previousResults: readonly unknown[],
+    outbound: OutboundItem,
+  ):
+    | { kind: "descriptor"; descriptor: RpcRequestDescriptor }
+    | { kind: "done" }
+    | { kind: "verdict"; verdict: ItemVerdict } {
+    const invalid: ItemVerdict = {
+      kind: "domain_error",
+      originalIndex: outbound.item.originalIndex,
+      error: invalidCanonicalParams(outbound.item.method),
+    }
+    if (typeof step !== "function") return { kind: "descriptor", descriptor: step }
+
+    let built: RpcRequestResult
+    try {
+      built = step([...previousResults])
+    } catch (error) {
+      // A throwing step function is a package bug, like a throwing
+      // builder in `prepare()`: answer invalid params rather than
+      // taking down the batch.
+      this.logMappingFailure(outbound.item.method, "buildRpcPlan", error)
+      return { kind: "verdict", verdict: invalid }
+    }
+
+    // A step function ending its plan early (namespace.ts `RpcPlanDone`):
+    // the caller stops the step loop and answers with the results so far.
+    if (isRpcPlanDone(built)) {
+      return { kind: "done" }
+    }
+
+    if (built === undefined || Array.isArray(built)) {
+      // A step function returns ONE next call (or nothing, or
+      // unservable): a whole plan here is a package bug, answered the
+      // same way.
+      if (Array.isArray(built)) {
+        this.logMappingFailure(
+          outbound.item.method,
+          "buildRpcPlan",
+          new Error("step function returned a plan"),
+        )
+      }
+      return { kind: "verdict", verdict: invalid }
+    }
+
+    if ("unservable" in built) {
+      return {
+        kind: "verdict",
+        verdict: {
+          kind: "capability_mismatch",
+          item: {
+            originalIndex: outbound.item.originalIndex,
+            method: outbound.item.method,
+            cap: "params",
+            providerError: unservableParams(outbound.item.method, built.unservable),
+          },
+        },
+      }
+    }
+
+    return { kind: "descriptor", descriptor: built }
+  }
+
+  /**
+   * One POST for one resolved RPC step, classified on its own: the
+   * HTTP-level class first (`classifyResponse`), then the single
+   * envelope through the provider-result matrix (`classifyBody`).
+   *
+   * A result continues the plan; a per-item verdict (domain error,
+   * capability mismatch) ends the item; a key-level signal (rate
+   * limit, sickness, bad config) aborts the whole attempt so the
+   * group retries on the next key. A body with no verdict for the
+   * item is not authoritative — the key is marked failed and the
+   * attempt retries, exactly like a broken batch body in
+   * `tryRpcItems`. Plan steps serve canonical reads, so a transport
+   * failure is always a safe retry — there is no sendRaw ambiguity
+   * to preserve here.
+   */
+  private async fetchRpcStep(
+    key: KeyRef,
+    group: Group,
+    outbound: OutboundItem,
+    step: RpcRequestDescriptor,
+  ): Promise<
+    | { kind: "result"; result: unknown }
+    | { kind: "verdict"; verdict: ItemVerdict }
+    | { kind: "retry"; reason: RetryReason }
+  > {
+    const { deps, observer } = this.options
+    const { logger, now } = deps
+
+    const response = await postJson({
+      url: this.options.url(key.state.token),
+      body: {
+        jsonrpc: "2.0",
+        id: outbound.item.id,
+        method: step.method,
+        params: step.params,
+      },
+      timeoutMs: this.options.timeoutMs ?? group.timeoutMs,
+      now,
+      ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+      ...(this.options.headers === undefined
+        ? {}
+        : { headers: this.options.headers(key.state.token) }),
+    })
+    observer?.onLatency?.(this.instance, response.latencyMs)
+
+    if (response.kind === "transport_error") {
+      key.health.markFailure(now())
+      observer?.onKeyAttempt?.(this.instance, key.label, `transport:${response.reason}`)
+      logger.warn("upstream transport failure", {
+        upstream: this.instance,
+        apikey: key.label,
+        reason: response.reason,
+        reachedNode: response.reachedNode,
+      })
+      return { kind: "retry", reason: "server_error" }
+    }
+
+    const responseClass = classifyResponse(response, now())
+
+    switch (responseClass.kind) {
+      case "rate_limited": {
+        // Drain the SHARED buckets first: every instance sees the limit
+        // through its credit check. Park only this instance's health.
+        const nowMs = now()
+        key.state.drain(nowMs)
+        const untilMs =
+          responseClass.retryAfterMs !== undefined && responseClass.retryAfterMs > nowMs
+            ? responseClass.retryAfterMs
+            : key.state.readyAtCredits(1, nowMs)
+        key.health.markRateLimited(untilMs)
+        observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
+        logger.warn("apikey rate limited", {
+          upstream: this.instance,
+          apikey: key.label,
+          ...(responseClass.retryAfterMs === undefined
+            ? {}
+            : { retryAfterMs: responseClass.retryAfterMs }),
+        })
+        return { kind: "retry", reason: "rate_limited" }
+      }
+
+      case "unauthorized": {
+        // 401/403 is the gateway rejecting the key, not the provider
+        // being sick.
+        key.health.markFailure(now(), "misconfigured", responseClass.status)
+        observer?.onKeyAttempt?.(this.instance, key.label, "unauthorized")
+        logger.warn("apikey rejected by provider", {
+          upstream: this.instance,
+          apikey: key.label,
+          status: responseClass.status,
+          reason: responseClass.reason,
+        })
+        return { kind: "retry", reason: "misconfigured" }
+      }
+
+      case "misconfigured": {
+        // The body was not a JSON-RPC envelope, so no node ever
+        // answered this call. Never log the body: a gateway error page
+        // is not guaranteed to be free of secrets.
+        key.health.markFailure(now(), "misconfigured", responseClass.status)
+        observer?.onKeyAttempt?.(this.instance, key.label, "misconfigured")
+        logger.warn("upstream rejected the call as misconfigured", {
+          upstream: this.instance,
+          apikey: key.label,
+          status: responseClass.status,
+        })
+        return { kind: "retry", reason: "misconfigured" }
+      }
+
+      case "server_error": {
+        key.health.markFailure(now())
+        observer?.onKeyAttempt?.(this.instance, key.label, "server_error")
+        logger.warn("upstream failure", {
+          upstream: this.instance,
+          apikey: key.label,
+          reason: responseClass.reason,
+        })
+        return { kind: "retry", reason: "server_error" }
+      }
+
+      case "client_error":
+      case "ok":
+        break
+    }
+
+    // Classification runs over the client-visible item, so a mismatch
+    // is reported (and regrouped) under the canonical name while the
+    // capsig table still sees the provider error verbatim.
+    const classified = classifyBody(response.text, [outbound.item], {
+      ...(this.options.matchCapability === undefined
+        ? {}
+        : { matchCapability: this.options.matchCapability }),
+      onCapabilityMismatch: (item, cap) => {
+        observer?.onCapabilityMismatch?.(this.instance, item.method, cap)
+        logger.warn("capability mismatch", {
+          upstream: this.instance,
+          method: item.method,
+          cap,
+        })
+      },
+    })
+
+    const verdict = classified.verdicts[0]
+    if (verdict === undefined) {
+      // Broken or partial body: not authoritative. The attempt
+      // retries on the next key, from step 1.
+      key.health.markFailure(now())
+      observer?.onKeyAttempt?.(this.instance, key.label, "bad_body")
+      return { kind: "retry", reason: "server_error" }
+    }
+    if (verdict.kind === "result") return { kind: "result", result: verdict.result }
+    return { kind: "verdict", verdict }
   }
 
   /**

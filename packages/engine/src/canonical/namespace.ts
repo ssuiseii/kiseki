@@ -72,16 +72,50 @@ export type MethodTranslation = {
    * Only the UPSTREAM side is free-form. The canonical side stays the array the
    * client sent, which is what `mapResponse` receives back.
    *
-   * Required for `transport: "jsonrpc"` (the default); unused for `"http"`.
+   * Required for `transport: "jsonrpc"` (the default) unless the
+   * translation declares `buildRpcPlan` instead; unused for `"http"`.
    */
   mapRequest?(params: readonly unknown[], chain: string): unknown | undefined
   /**
+   * Canonical params → a sequential JSON-RPC plan, for a translation one
+   * upstream call cannot answer (e.g. a trace whose frames carry no block
+   * context, so the transaction and its block must be fetched too).
+   *
+   * The JSON-RPC counterpart of `buildHttpRequest`, with the same result
+   * vocabulary: a step (one call), a list of steps (calls in order, in one
+   * key attempt), `{ unservable: detail }` (valid params this upstream
+   * cannot represent: the item regroups, cap `"params"`, no runtime note),
+   * or `undefined` (invalid canonical params: final domain error, no
+   * fetch). A step is either a fixed `{ method, params }` call or a
+   * function that builds the next call from the results of the steps
+   * before it; a step function may return `undefined`, `{ unservable }`,
+   * or `{ done: true }` to end the plan early with the results collected
+   * so far.
+   *
+   * When a translation declares `buildRpcPlan`, the plan is what runs —
+   * `mapRequest` is not consulted. `mapResponse` receives the step
+   * results as an array in step order, always (even for a one-step plan),
+   * because a step result may itself be an array and the two shapes must
+   * not be confusable.
+   *
+   * Each step is sent as its own single-object JSON-RPC POST and
+   * classified on its own: a step's domain error or capability mismatch
+   * ends the item, and a key-level signal (rate limit, sickness, bad
+   * config) aborts the attempt so the group retries on the next key from
+   * step 1. Plan steps serve canonical reads, so a transport failure is
+   * always a safe retry.
+   *
+   * Only for `transport: "jsonrpc"` (the default); unused for `"http"`.
+   */
+  buildRpcPlan?(params: readonly unknown[], chain: string): RpcRequestResult
+  /**
    * Upstream result → canonical result. Success responses only.
    *
-   * For a JSON-RPC translation the argument is the upstream `result`; for an
-   * HTTP translation it is the parsed JSON body of the REST response — the
-   * single body for a one-step plan, or the bodies in step order (an array)
-   * for a multi-step plan (`HttpRequestStep[]`).
+   * For a JSON-RPC translation the argument is the upstream `result` — or,
+   * for a `buildRpcPlan` translation, the array of step results in step
+   * order. For an HTTP translation it is the parsed JSON body of the REST
+   * response — the single body for a one-step plan, or the bodies in step
+   * order (an array) for a multi-step plan (`HttpRequestStep[]`).
    *
    * `chain` is the kiseki chain the request was routed for. It is a separate
    * argument because every canonical result schema requires a `chain` field,
@@ -216,6 +250,64 @@ export type HttpRequestResult =
   | HttpRequestStep[]
   | { unservable: string }
   | HttpPlanDone
+  | undefined
+
+/**
+ * A step function returning this ends its RPC plan early: the remaining
+ * steps are skipped and `mapResponse` receives the results collected so
+ * far. See `MethodTranslation.buildRpcPlan`.
+ */
+export type RpcPlanDone = { done: true }
+
+/** Type guard for the RPC step-completion signal (`RpcPlanDone`). */
+export const isRpcPlanDone = (value: unknown): value is RpcPlanDone => {
+  if (typeof value !== "object" || value === null) return false
+  if (!("done" in value)) return false
+  return value.done === true
+}
+
+/** What an RPC plan step sends: one JSON-RPC call to the upstream. */
+export type RpcRequestDescriptor = {
+  /** Upstream method name, e.g. `debug_traceTransaction`. */
+  method: string
+  /**
+   * The JSON-RPC `params` for this step, verbatim (an array of positional
+   * values, or an object with named fields — JSON-RPC 2.0 allows both).
+   */
+  params: unknown
+}
+
+/**
+ * One step of a sequential-RPC plan: either a fixed call, or a function
+ * that builds the next call from the results of the steps before it
+ * (`previousResults[0]` is the `result` of step 1, and so on). The
+ * function returns the next call — or `undefined` (invalid params: final
+ * domain error, no fetch for this step), `{ unservable }` (the whole
+ * item regroups, like the top-level builder returning it), or
+ * `{ done: true }` (end the plan early; the results collected so far
+ * are what `mapResponse` receives).
+ */
+export type RpcRequestStep =
+  | RpcRequestDescriptor
+  | ((previousResults: unknown[]) => RpcRequestResult)
+
+/**
+ * What an RPC plan builder returns:
+ *
+ *  - a call descriptor → send one call;
+ *  - a list of steps → send the calls in order, in one key attempt;
+ *  - `{ unservable }` → valid params this upstream cannot represent: regroup;
+ *  - `undefined` → invalid canonical params: final domain error, no fetch.
+ *
+ * A step function may additionally return `{ done: true }` (see
+ * `RpcPlanDone`); that is only meaningful inside a step list, not as the
+ * top-level builder result.
+ */
+export type RpcRequestResult =
+  | RpcRequestDescriptor
+  | RpcRequestStep[]
+  | { unservable: string }
+  | RpcPlanDone
   | undefined
 
 export type NamespaceHooks = {
@@ -674,7 +766,11 @@ export const canonicalSchemas = {
   },
 
   /**
-   * Internal transactions inside one transaction hash. Blockscout-only.
+   * Internal transactions inside one transaction hash. Served from
+   * explorer indexes and from node traces (`trace_transaction`,
+   * `debug_traceTransaction` with callTracer); the trace routes drop
+   * precompile frames and report frame-level success, matching the
+   * explorer shape field for field.
    */
   kiseki_getInternalTransactionsByTransaction: {
     params: singleObjectParams(

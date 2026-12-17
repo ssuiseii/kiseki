@@ -18,11 +18,11 @@ These chains serve all 13 `kiseki_*` methods, plus standard `eth_*` methods:
 
 `arbitrum-one` is the same chain id as `arbitrum` (42161), but a different Kiseki chain name with different coverage: only 9 canonical methods, no standard `eth_*` methods.
 
-## `bsc`: nine canonical methods, a different nine
+## `bsc`: ten canonical methods
 
-`bsc` serves 9 of the 13 canonical methods, plus standard `eth_*` methods. The four methods missing there are the ones no provider on this gateway serves on BSC.
+`bsc` serves 10 of the 13 canonical methods, plus standard `eth_*` methods. The three methods missing there are the ones no provider on this gateway serves on BSC.
 
-The nine available on `bsc` are:
+The ten available on `bsc` are:
 
 - `kiseki_getTokenTransfers`
 - `kiseki_getTransactionsByAddress`
@@ -33,11 +33,13 @@ The nine available on `bsc` are:
 - `kiseki_getNFTMetadata`
 - `kiseki_getTransactionByHash`
 - `kiseki_getContractCreation`
+- `kiseki_getInternalTransactionsByTransaction`
 
-The four unavailable on `bsc` answer `-32601`:
+`kiseki_getInternalTransactionsByTransaction` on `bsc` needs a trace-capable provider configured on the gateway; without one it answers `-32601` like the missing methods below.
+
+The three unavailable on `bsc` answer `-32601`:
 
 - `kiseki_getInternalTransactionsByAddress`
-- `kiseki_getInternalTransactionsByTransaction`
 - `kiseki_getBlockByNumber`
 - `kiseki_getAddressCounters`
 
@@ -87,4 +89,4 @@ The nine methods available on those chains are:
 
 ## Traces
 
-`trace_block`, `trace_transaction`, `trace_filter`, and `debug_traceTransaction` are standard methods, not canonical ones. With the standard provider set, `trace_*` is served on `ethereum`, `optimism`, `bsc`, and `base`; `debug_traceTransaction` is served on those four plus `polygon`. All of them also need a trace-capable provider configured on the gateway — on any other chain, or on a gateway without one, they answer `-32601`. `debug_traceTransaction` requires a tracer in params, e.g. `params: ["0x…", {"tracer": "callTracer"}]`; without one the call fails. `callTracer` is the safe default; `prestateTracer` has only been verified on `ethereum`.
+`trace_block`, `trace_transaction`, `trace_filter`, and `debug_traceTransaction` are standard methods, not canonical ones. With the standard provider set, `trace_*` is served on `ethereum`, `optimism`, `bsc`, and `base`; `debug_traceTransaction` is served on those four plus `polygon`. All of them also need a trace-capable provider configured on the gateway — on any other chain, or on a gateway without one, they answer `-32601`. `debug_traceTransaction` takes an optional tracer in params, e.g. `params: ["0x…", {"tracer": "callTracer"}]`; without one it returns raw struct logs, which are large (megabytes for a complex transaction) and may fail on some gateways. `callTracer` is the safe default; `prestateTracer` has only been verified on `ethereum`.
