@@ -11,6 +11,7 @@
 
 import { describe, expect, test } from "vitest"
 import {
+  ApiKeyState,
   BucketRegistry,
   createPoolAdapter,
   type CoreDeps,
@@ -269,5 +270,31 @@ describe("BucketRegistry shared groups", () => {
     const fresh = registry.get("p", "tok-1", specs, "g")
     expect(fresh.buckets).not.toBe(sharedArray)
     expect(fresh.credits(0)).toEqual([2])
+  })
+})
+
+describe("credit float dust at a refill boundary", () => {
+  test("a bucket a hair below the cost still affords it, consistently", () => {
+    // Continuous refill can land credits at 0.9999999999999971
+    // against a cost of 1 (measured live with a 2.5/second refill):
+    // readyAtCredits rounded that deficit to "ready now" while
+    // canAffordCredits refused, so a dispatcher trusting readiness
+    // sent an attempt the pool answered rate-limited.
+    const state = new ApiKeyState("p", "tok", [{ capacity: 12, refill_per_second: 2.5 }], 0)
+    state.deduct(11.000000000000003, 0)
+    expect(state.credits(0)[0]).toBeLessThan(1)
+    expect(state.canAffordCredits(1, 0)).toBe(true)
+    expect(state.readyAtCredits(1, 0)).toBe(0)
+    state.deduct(1, 0)
+    expect(state.credits(0)[0]).toBeGreaterThan(-1e-9)
+  })
+
+  test("a real deficit still refuses and reports a future ready time", () => {
+    const state = new ApiKeyState("p", "tok", [{ capacity: 12, refill_per_second: 2.5 }], 0)
+    state.deduct(11.001, 0)
+    expect(state.canAffordCredits(1, 0)).toBe(false)
+    expect(state.readyAtCredits(1, 0)).toBeGreaterThan(0)
+    // After enough refill the same cost affords cleanly.
+    expect(state.canAffordCredits(1, 1)).toBe(true)
   })
 })

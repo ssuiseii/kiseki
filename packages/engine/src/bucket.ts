@@ -116,6 +116,22 @@ const syncBucketsInPlace = (
   }
 }
 
+/**
+ * Float dust tolerance for credit comparisons. Refill is continuous
+ * (`elapsedSeconds * refillPerSecond`), so a bucket that has refilled
+ * to exactly a cost boundary can land a hair below it in floating
+ * point (0.9999999999999971 credits against a cost of 1, measured
+ * live with a 2.5/second refill). Without tolerance,
+ * `readyAtCredits` reports "ready now" (the deficit rounds to a
+ * zero wait) while `canAffordCredits` refuses — a dispatcher that
+ * trusts the readiness answer sends the attempt, the pool answers
+ * rate-limited, and a sole-provider request fails instead of
+ * waiting a millisecond for refill. A deficit within this
+ * tolerance is dust, not debt: the bucket affords the cost, and
+ * the deduction lands within dust of zero.
+ */
+const CREDIT_EPSILON = 1e-9
+
 const refillInto = (bucket: Bucket, nowMs: number): void => {
   if (nowMs <= bucket.lastRefillMs) return
   const elapsedSeconds = (nowMs - bucket.lastRefillMs) / 1000
@@ -179,7 +195,7 @@ export class ApiKeyState {
   canAffordCredits(cost: number, nowMs: number): boolean {
     for (const bucket of this.buckets) {
       refillInto(bucket, nowMs)
-      if (bucket.credits < cost) return false
+      if (bucket.credits + CREDIT_EPSILON < cost) return false
     }
     return true
   }
@@ -218,7 +234,7 @@ export class ApiKeyState {
     for (const bucket of this.buckets) {
       refillInto(bucket, nowMs)
       const deficit = cost - bucket.credits
-      if (deficit <= 0) continue
+      if (deficit <= CREDIT_EPSILON) continue
       // A bucket can never exceed its capacity, so a cost above capacity is
       // unreachable no matter how long we wait.
       if (bucket.refillPerSecond <= 0 || cost > bucket.capacity) {

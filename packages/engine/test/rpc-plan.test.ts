@@ -468,3 +468,219 @@ describe("batch-level id-null error envelopes", () => {
     }
   })
 })
+
+describe("per-item rate limits and placeholder-id batch errors", () => {
+  const batchItems = [
+    { originalIndex: 0, id: 1, method: "eth_blockNumber", params: [], historical: false },
+    { originalIndex: 1, id: 2, method: "eth_chainId", params: [], historical: false },
+  ]
+
+  const rateAdapter = (deps: CoreDeps) => {
+    const cfg: ProviderInstanceConfig = {
+      name: "rate-test-ethereum",
+      provider: "rate-test",
+      package: "@kiseki/rate-test",
+      url_template: "https://rpc.example.test/{apikey}",
+      apikeys: [
+        {
+          token: "test-key",
+          label: "rate-test-a",
+          buckets: [{ capacity: 100, refill_per_second: 100 }],
+        },
+      ],
+      methods: ["eth_*"],
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    }
+    return createPoolAdapter(cfg, deps, {
+      matchRateLimit: (error) =>
+        error.code === -32005 && /too many requests/i.test(error.message),
+      matchCapability: (error) =>
+        error.code === -32005 && /batch size exceeds/i.test(error.message)
+          ? "params"
+          : null,
+    })
+  }
+
+  const bodyFetch = (body: unknown, status = 200): typeof fetch =>
+    (async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch
+
+  test("a bare rate-limit object regroups its item and keeps the answered sibling", async () => {
+    const deps = makeTestDeps(
+      bodyFetch([
+        { jsonrpc: "2.0", id: 1, result: "0x10" },
+        { code: -32005, message: "Too Many Requests", data: { see: "https://example.test" } },
+      ]),
+    )
+    const outcome = await attempt(rateAdapter(deps), batchItems)
+    expect(outcome.kind).toBe("success")
+    if (outcome.kind === "success") {
+      expect(outcome.entries).toHaveLength(1)
+      expect(outcome.entries[0]?.ok).toBe(true)
+      expect(outcome.unsupportedItems).toHaveLength(1)
+      expect(outcome.unsupportedItems?.[0]?.originalIndex).toBe(1)
+      expect(outcome.unsupportedItems?.[0]?.cap).toBe("params")
+      expect(outcome.unsupportedItems?.[0]?.providerError.code).toBe(-32005)
+    }
+    // The key was parked on the limit signal: its bucket drained.
+    const state = deps.bucketRegistry.peek("rate-test", "test-key")
+    expect(state).toBeDefined()
+    expect(state!.credits(0)[0]).toBeLessThan(100)
+  })
+
+  test("without a rate-limit hook the bare object is not silently dropped", async () => {
+    const deps = makeTestDeps(
+      bodyFetch([
+        { jsonrpc: "2.0", id: 1, result: "0x10" },
+        { code: -32005, message: "Too Many Requests" },
+      ]),
+    )
+    const cfg: ProviderInstanceConfig = {
+      name: "rate-test-ethereum",
+      provider: "rate-test",
+      package: "@kiseki/rate-test",
+      url_template: "https://rpc.example.test/{apikey}",
+      apikeys: [
+        {
+          token: "test-key",
+          label: "rate-test-a",
+          buckets: [{ capacity: 100, refill_per_second: 100 }],
+        },
+      ],
+      methods: ["eth_*"],
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    }
+    const outcome = await attempt(createPoolAdapter(cfg, deps), batchItems)
+    // The bare error is attributed to the unanswered item and
+    // surfaces as that item's domain error, not a broken body.
+    expect(outcome.kind).toBe("success")
+    if (outcome.kind === "success") {
+      const failed = outcome.entries.find((entry) => !entry.ok)
+      expect(failed?.originalIndex).toBe(1)
+      if (failed !== undefined && !failed.ok) {
+        expect(failed.error.code).toBe(-32005)
+      }
+    }
+  })
+
+  test("placeholder id 0 batch-size errors regroup every item", async () => {
+    const placeholder = {
+      jsonrpc: "",
+      id: 0,
+      error: {
+        code: -32005,
+        message: "batch size exceeds the per method rate limit. batch size: 501 limit: 500",
+      },
+    }
+    const deps = makeTestDeps(bodyFetch([placeholder, placeholder]))
+    const outcome = await attempt(rateAdapter(deps), batchItems)
+    expect(outcome.kind).toBe("unsupported")
+    if (outcome.kind === "unsupported") {
+      expect(outcome.items).toHaveLength(2)
+      expect(outcome.items.every((item) => item.cap === "params")).toBe(true)
+    }
+  })
+
+  test("a result envelope with an unmatchable id stays unmatched", async () => {
+    const deps = makeTestDeps(
+      bodyFetch([
+        { jsonrpc: "2.0", id: 99, result: "0x10" },
+        { jsonrpc: "2.0", id: 98, result: "0x1" },
+      ]),
+    )
+    const outcome = await attempt(rateAdapter(deps), batchItems)
+    // Results are never attributed positionally: the body reads as
+    // broken and the attempt retries as provider sickness.
+    expect(outcome.kind).toBe("sick")
+  })
+
+  test("a rate-limited outcome prices the group's cost in its retry moment", async () => {
+    // Bucket 2,000 credits at 500/s, group cost 255: after a 429
+    // drains the bucket, the next attempt cannot afford the group
+    // for 510ms. The retry moment must say so — a cost-floor-1
+    // reading would already be in the past and a caller trusting
+    // it would fail fast instead of waiting for the refill.
+    let calls = 0
+    const fetchImpl = (async () => {
+      calls += 1
+      return new Response(
+        JSON.stringify({ code: -32005, message: "Too Many Requests" }),
+        { status: 429, headers: { "content-type": "application/json" } },
+      )
+    }) as typeof fetch
+    const deps = makeTestDeps(fetchImpl)
+    const cfg: ProviderInstanceConfig = {
+      name: "rate-test-ethereum",
+      provider: "rate-test",
+      package: "@kiseki/rate-test",
+      url_template: "https://rpc.example.test/{apikey}",
+      apikeys: [
+        {
+          token: "test-key",
+          label: "rate-test-a",
+          buckets: [{ capacity: 2000, refill_per_second: 500 }],
+        },
+      ],
+      methods: ["eth_*"],
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    }
+    const adapter = createPoolAdapter(cfg, deps, { costs: { eth_getLogs: 255 } })
+    const items = [
+      { originalIndex: 0, id: 1, method: "eth_getLogs", params: [], historical: false },
+    ]
+    const first = await attempt(adapter, items)
+    expect(first.kind).toBe("rate_limited")
+    const second = await attempt(adapter, items)
+    expect(second.kind).toBe("rate_limited")
+    if (second.kind === "rate_limited") {
+      expect(second.retryAtMs).toBeGreaterThanOrEqual(500)
+    }
+    // The second attempt never reached the upstream: the bucket
+    // could not afford the group, so no call was spent learning it.
+    expect(calls).toBe(1)
+  })
+
+  test("a JSON-RPC error over HTTP 413 is classified per item, not as sickness", async () => {
+    const deps = makeTestDeps(
+      bodyFetch(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32614, message: "eth_getProof is limited to a 10,000 range" },
+        },
+        413,
+      ),
+    )
+    const cfg: ProviderInstanceConfig = {
+      name: "rate-test-ethereum",
+      provider: "rate-test",
+      package: "@kiseki/rate-test",
+      url_template: "https://rpc.example.test/{apikey}",
+      apikeys: [
+        {
+          token: "test-key",
+          label: "rate-test-a",
+          buckets: [{ capacity: 100, refill_per_second: 100 }],
+        },
+      ],
+      methods: ["eth_*"],
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: Number.POSITIVE_INFINITY,
+    }
+    const adapter = createPoolAdapter(cfg, deps, {
+      matchCapability: (error) => (error.code === -32614 ? "params" : null),
+    })
+    const outcome = await attempt(adapter, [batchItems[0]!])
+    expect(outcome.kind).toBe("unsupported")
+    if (outcome.kind === "unsupported") {
+      expect(outcome.items[0]?.cap).toBe("params")
+      expect(outcome.items[0]?.providerError.code).toBe(-32614)
+    }
+  })
+})

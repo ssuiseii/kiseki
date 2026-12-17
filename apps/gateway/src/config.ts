@@ -23,8 +23,10 @@ import { AlchemyProvider } from "@kiseki/alchemy"
 import { AnkrProvider } from "@kiseki/ankr"
 import { BlockscoutProvider } from "@kiseki/blockscout"
 import { BsctraceProvider } from "@kiseki/bsctrace"
+import { ChainnodesProvider } from "@kiseki/chainnodes"
 import { DrpcProvider } from "@kiseki/drpc"
 import { GenericProvider } from "@kiseki/generic"
+import { InfuraProvider } from "@kiseki/infura"
 import { NodeflareProvider } from "@kiseki/nodeflare"
 import { TatumProvider } from "@kiseki/tatum"
 import { ValidationcloudProvider } from "@kiseki/validationcloud"
@@ -63,8 +65,10 @@ export const PLUGIN_COMPONENTS = {
   "@kiseki/ankr": AnkrProvider,
   "@kiseki/blockscout": BlockscoutProvider,
   "@kiseki/bsctrace": BsctraceProvider,
+  "@kiseki/chainnodes": ChainnodesProvider,
   "@kiseki/drpc": DrpcProvider,
   "@kiseki/generic": GenericProvider,
+  "@kiseki/infura": InfuraProvider,
   "@kiseki/nodeflare": NodeflareProvider,
   "@kiseki/tatum": TatumProvider,
   "@kiseki/validationcloud": ValidationcloudProvider,

@@ -44,6 +44,9 @@ importers:
       '@kiseki/bsctrace':
         specifier: workspace:*
         version: link:../../packages/providers/bsctrace
+      '@kiseki/chainnodes':
+        specifier: workspace:*
+        version: link:../../packages/providers/chainnodes
       '@kiseki/drpc':
         specifier: workspace:*
         version: link:../../packages/providers/drpc
@@ -53,6 +56,9 @@ importers:
       '@kiseki/generic':
         specifier: workspace:*
         version: link:../../packages/providers/generic
+      '@kiseki/infura':
+        specifier: workspace:*
+        version: link:../../packages/providers/infura
       '@kiseki/nodeflare':
         specifier: workspace:*
         version: link:../../packages/providers/nodeflare
@@ -186,6 +192,28 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/providers/chainnodes:
+    dependencies:
+      '@kiseki/engine':
+        specifier: workspace:*
+        version: link:../../engine
+      cordis:
+        specifier: ^4.0.0-rc.15
+        version: 4.0.0-rc.15(@cordisjs/fs-node@1.0.0-rc.0)(@cordisjs/fs@2.0.0-rc.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@kiseki/testkit':
+        specifier: workspace:*
+        version: link:../../testkit
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/providers/drpc:
     dependencies:
       '@kiseki/engine':
@@ -220,6 +248,28 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/providers/infura:
+    dependencies:
+      '@kiseki/engine':
+        specifier: workspace:*
+        version: link:../../engine
+      cordis:
+        specifier: ^4.0.0-rc.15
+        version: 4.0.0-rc.15(@cordisjs/fs-node@1.0.0-rc.0)(@cordisjs/fs@2.0.0-rc.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@kiseki/testkit':
+        specifier: workspace:*
+        version: link:../../testkit
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.7

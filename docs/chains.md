@@ -13,8 +13,10 @@ provider's config narrows it further (see [config.md](config.md)).
 | Ankr | `ethereum`, `base`, `bsc`, `polygon`, `arbitrum`, `optimism` | Standard `eth_*` methods, plus 6 canonical methods. |
 | Blockscout | Every chain in its chain-id table (below) | 9 canonical methods. No standard methods. |
 | BSCTrace | `bsc` | 7 canonical methods. No standard methods. |
+| Chainnodes | `ethereum`, `base`, `optimism` | Standard `eth_*` methods only. Archive on Ethereum; Base reaches about 1.3M blocks back, Optimism reaches its Bedrock genesis. |
 | dRPC | `ethereum`, `bsc`, `optimism` | Standard `eth_*` and `trace_*` methods, plus `debug_traceTransaction`. Archive on Ethereum and Optimism, not on BSC. |
 | Generic | As configured | Standard methods, whatever `methods` its config lists. |
+| Infura | `ethereum`, `bsc`, `arbitrum`, `optimism`, `polygon` | Standard `eth_*` methods only. Archive on all five chains. `eth_getProof` reaches genesis on Ethereum and about 128 blocks back on BSC, Arbitrum, and Polygon; it is not served on Optimism. |
 | Nodeflare | `ethereum`, `bsc` | Standard `eth_*` methods, plus `kiseki_getInternalTransactionsByTransaction`. Archive on Ethereum; BSC reaches about 70M blocks back for logs and about 1.5M for state. |
 | Tatum | `ethereum`, `bsc` | Standard `eth_*` and `trace_*` methods, plus `kiseki_getInternalTransactionsByTransaction`. Archive on both chains. Free tier: 100k credits lifetime. |
 
@@ -27,7 +29,7 @@ universal host (`api.blockscout.com/{chainId}`), plus a public
 per-instance host for Ethereum (`eth.blockscout.com`) and Base
 (`base.blockscout.com` — public-only: the universal host is not a
 useful candidate there). Blockscout does not serve BSC — BSC is
-covered by Ankr, BSCTrace, Nodeflare, and Tatum instead.
+covered by Ankr, BSCTrace, Infura, Nodeflare, and Tatum instead.
 
 ## Canonical methods by provider
 
@@ -51,12 +53,12 @@ covered by Ankr, BSCTrace, Nodeflare, and Tatum instead.
 
 | Chain | Standard `eth_*` | Canonical methods | Notes |
 | --- | --- | --- | --- |
-| `ethereum` | Alchemy, Ankr, dRPC, Nodeflare, Tatum | All 13 (Ankr + Blockscout) | |
-| `base` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | Blockscout is public-host only. |
-| `bsc` | Ankr, dRPC, Nodeflare, Tatum | 10 (Ankr + BSCTrace + Nodeflare/Tatum) | Blockscout does not serve BSC. The 3 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
-| `polygon` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | |
-| `arbitrum` | Alchemy, Ankr | All 13 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
-| `optimism` | Ankr, dRPC | All 13 (Ankr + Blockscout) | No Alchemy instance. |
+| `ethereum` | Alchemy, Ankr, Chainnodes, dRPC, Infura, Nodeflare, Tatum | All 13 (Ankr + Blockscout) | |
+| `base` | Alchemy, Ankr, Chainnodes | All 13 (Ankr + Blockscout) | Blockscout is public-host only. |
+| `bsc` | Ankr, dRPC, Infura, Nodeflare, Tatum | 10 (Ankr + BSCTrace + Nodeflare/Tatum) | Blockscout does not serve BSC. The 3 Blockscout-only methods (`kiseki_getInternalTransactionsByAddress`, `kiseki_getBlockByNumber`, `kiseki_getAddressCounters`) are unavailable. |
+| `polygon` | Alchemy, Ankr, Infura | All 13 (Ankr + Blockscout) | |
+| `arbitrum` | Alchemy, Ankr, Infura | All 13 (Ankr + Blockscout) | `arbitrum-one` is the same chain (id 42161). |
+| `optimism` | Ankr, Chainnodes, dRPC, Infura | All 13 (Ankr + Blockscout) | No Alchemy instance. |
 | `zksync` | — | 9 (Blockscout) | No standard node provider: standard methods need a generic provider configured for the chain. |
 | `avalanche`, `gnosis`, `linea`, `scroll`, `mantle`, `blast`, `mode`, `zora` | — | 9 (Blockscout) | Blockscout only, universal host. |
 | `sepolia`, `base-sepolia`, `optimism-sepolia`, `arbitrum-sepolia`, `polygon-amoy` | — | 9 (Blockscout) | Testnets, Blockscout only. |

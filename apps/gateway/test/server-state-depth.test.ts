@@ -15,6 +15,7 @@ import { describe, expect, test } from "vitest"
 import { Context } from "cordis"
 import {
   KisekiEngine,
+  type MethodLimitProfile,
   type ProviderAdapter,
   type ProviderOutcome,
 } from "@kiseki/engine"
@@ -30,15 +31,18 @@ function makeEngine(
   stateDepth: number | null,
   head: number,
   behaviour?: Behaviour,
+  limits: readonly MethodLimitProfile[] = [],
 ): {
   engine: KisekiEngine
   name: string
   attempts: (method: string) => number
   totalAttempts: () => number
+  timeoutMsFor: (method: string) => number | undefined
 } {
   const engine = new KisekiEngine(new Context())
   const name = `fake-${chain}-node`
   const attemptsByMethod = new Map<string, number>()
+  const timeoutByMethod = new Map<string, number>()
   const adapter: ProviderAdapter = {
     name,
     provider: "fake",
@@ -47,13 +51,14 @@ function makeEngine(
       logsDepth: Number.POSITIVE_INFINITY,
       stateDepth,
     }),
-    limits: () => [],
+    limits: () => limits,
     weight: () => 1,
     earliestReadyAt: () => 0,
     misconfigured: () => undefined,
     attempt: async (group): Promise<ProviderOutcome> => {
       const method = group.items[0]?.method ?? ""
       attemptsByMethod.set(method, (attemptsByMethod.get(method) ?? 0) + 1)
+      timeoutByMethod.set(method, group.timeoutMs)
       if (behaviour !== undefined) return behaviour(method)
       if (method === "eth_blockNumber") {
         return {
@@ -76,6 +81,7 @@ function makeEngine(
     logsDepth: Number.POSITIVE_INFINITY,
     stateDepth,
     apikeys: [{ label: "a", identityDigest: "0".repeat(64) }],
+    limits,
   })
   engine.registerAdapter(name, adapter)
   return {
@@ -83,6 +89,7 @@ function makeEngine(
     name,
     attempts: (method: string) => attemptsByMethod.get(method) ?? 0,
     totalAttempts: () => [...attemptsByMethod.values()].reduce((sum, count) => sum + count, 0),
+    timeoutMsFor: (method: string) => timeoutByMethod.get(method),
   }
 }
 
@@ -188,6 +195,90 @@ describe("gateway single-attempt archive-depth pre-flight", () => {
     expect(json.error.code).toBe(-32006)
     expect(json.error.data).toEqual({ chain: "arbitrum", method: "eth_getBalance", cap: "archive" })
     expect(attempts("eth_getBalance")).toBe(0)
+  })
+
+  test("eth_getProof is judged by its per-method profile depth, not the instance depth", async () => {
+    // The instance claims full-archive state, but its eth_getProof
+    // profile reaches only 128 blocks back (a sliding trie window).
+    // A proof at block 1 with head 1,000 must be refused pre-flight,
+    // while a balance at the same block is served by the instance
+    // depth. The proof's block parameter is params[2].
+    const proofProfile: MethodLimitProfile = {
+      method: "eth_getProof",
+      maxBlockRange: null,
+      maxResults: null,
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: 128,
+    }
+    const { engine, attempts } = makeEngine("bsc", Number.POSITIVE_INFINITY, 1000, undefined, [
+      proofProfile,
+    ])
+    const app = createApp(engine, makeConfig())
+    const proof = await post(app, "bsc", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getProof",
+      params: [ADDRESS, [], "0x1"],
+    })
+    expect(proof.status).toBe(200)
+    expect(proof.json.error.code).toBe(-32006)
+    expect(proof.json.error.data).toEqual({ chain: "bsc", method: "eth_getProof", cap: "archive" })
+    expect(attempts("eth_getProof")).toBe(0)
+    const balance = await post(app, "bsc", balanceRequest("0x1"))
+    expect(balance.json.result).toBe("0x1")
+    expect(attempts("eth_getBalance")).toBe(1)
+  })
+
+  test("eth_getProof inside its profile window is served", async () => {
+    // Block 950 is 50 behind head 1,000, inside the 128-block proof
+    // window.
+    const proofProfile: MethodLimitProfile = {
+      method: "eth_getProof",
+      maxBlockRange: null,
+      maxResults: null,
+      logsDepth: Number.POSITIVE_INFINITY,
+      stateDepth: 128,
+    }
+    const { engine, attempts } = makeEngine("bsc", Number.POSITIVE_INFINITY, 1000, undefined, [
+      proofProfile,
+    ])
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "bsc", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getProof",
+      params: [ADDRESS, [], "0x3b6"],
+    })
+    expect(status).toBe(200)
+    expect(json.result).toBe("0x1")
+    expect(attempts("eth_getProof")).toBe(1)
+  })
+})
+
+describe("gateway attempt timeouts", () => {
+  test("chunked eth_getLogs runs under a deadline that covers the bounded wait", async () => {
+    // The dispatcher bounds a chunk's wait for a ready provider at
+    // thirty seconds, bounded in turn by the group deadline. The
+    // gateway must hand it a deadline above that wait budget or a
+    // sole rate-limited provider fails despite refilling in time.
+    const { engine, timeoutMsFor } = makeEngine("ethereum", Number.POSITIVE_INFINITY, 1000)
+    const app = createApp(engine, makeConfig())
+    const { json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x0", toBlock: "0x9" }],
+    })
+    expect(json.result).toEqual([])
+    expect(timeoutMsFor("eth_getLogs")).toBe(90_000)
+  })
+
+  test("a single attempt gets thirty seconds", async () => {
+    const { engine, timeoutMsFor } = makeEngine("ethereum", Number.POSITIVE_INFINITY, 1000)
+    const app = createApp(engine, makeConfig())
+    const { json } = await post(app, "ethereum", balanceRequest("latest"))
+    expect(json.result).toBe("0x1")
+    expect(timeoutMsFor("eth_getBalance")).toBe(30_000)
   })
 })
 

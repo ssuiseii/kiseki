@@ -18,6 +18,9 @@
       "@kiseki/bsctrace": [
         "../../packages/providers/bsctrace/dist/index.d.ts"
       ],
+      "@kiseki/chainnodes": [
+        "../../packages/providers/chainnodes/dist/index.d.ts"
+      ],
       "@kiseki/drpc": [
         "../../packages/providers/drpc/dist/index.d.ts"
       ],
@@ -26,6 +29,9 @@
       ],
       "@kiseki/generic": [
         "../../packages/providers/generic/dist/index.d.ts"
+      ],
+      "@kiseki/infura": [
+        "../../packages/providers/infura/dist/index.d.ts"
       ],
       "@kiseki/nodeflare": [
         "../../packages/providers/nodeflare/dist/index.d.ts"
