@@ -283,58 +283,68 @@ const encodeCursor = (
   cursor: Record<string, string | number | boolean> | null,
 ): string | null => {
   if (cursor === null) return null
-  return Buffer.from(JSON.stringify({ endpoint, cursor }), "utf8").toString("base64url")
+  return Buffer.from(JSON.stringify({ ns: "blockscout", endpoint, cursor }), "utf8").toString("base64url")
 }
 
 /**
- * Decode a canonical `nextPage` back into query parameters. Returns `undefined`
- * when the cursor cannot be decoded, is not an object of string/number/boolean
- * fields, or names a different endpoint — the caller treats that as invalid params.
+ * What a canonical `nextPage` means here: a keyset cursor of this
+ * provider's listing, a cursor another provider issued (valid params
+ * this upstream cannot continue — the item regroups to the issuer), or
+ * neither (invalid params). Cursors issued before the `ns` field
+ * existed carry no namespace; the legacy shape `{ endpoint, cursor }`
+ * is this provider's, while a legacy `{ endpoint, page }` object is
+ * another provider's page cursor.
  */
-const decodeCursor = (
-  nextPage: string,
-  endpoint: string,
-): Record<string, string> | undefined => {
+type CursorQuery =
+  | { kind: "first" }
+  | { kind: "query"; query: Record<string, string> }
+  | { kind: "foreign" }
+  | { kind: "invalid" }
+
+const decodeCursor = (nextPage: string, endpoint: string): CursorQuery => {
   let parsed: unknown
   try {
     parsed = JSON.parse(Buffer.from(nextPage, "base64url").toString("utf8"))
   } catch {
-    return undefined
+    return { kind: "invalid" }
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return undefined
+    return { kind: "invalid" }
   }
-  const { endpoint: encodedEndpoint, cursor } = parsed as {
+  const { ns, endpoint: encodedEndpoint, cursor } = parsed as {
+    ns?: unknown
     endpoint?: unknown
     cursor?: unknown
   }
-  if (encodedEndpoint !== endpoint) return undefined
+  if (typeof ns === "string" && ns !== "blockscout") return { kind: "foreign" }
+  if (ns === undefined && "page" in (parsed as Record<string, unknown>)) {
+    return { kind: "foreign" }
+  }
+  if (encodedEndpoint !== endpoint) return { kind: "invalid" }
   if (typeof cursor !== "object" || cursor === null || Array.isArray(cursor)) {
-    return undefined
+    return { kind: "invalid" }
   }
   const query: Record<string, string> = {}
   for (const [key, value] of Object.entries(cursor)) {
     if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
-      return undefined
+      return { kind: "invalid" }
     }
     query[key] = String(value)
   }
-  return query
+  return { kind: "query", query }
 }
 
 /**
- * Resolve the cursor query for a list request: no `nextPage` → first page;
- * a decodable one → its fields as query parameters; anything else → invalid
- * params (`undefined`).
+ * Resolve the cursor query for a list request: no `nextPage` → first
+ * page; an own cursor → its fields as query parameters; a foreign
+ * cursor → regroup; anything else → invalid params.
  */
 const cursorQuery = (
   nextPage: string | null | undefined,
   endpoint: string,
-): Record<string, string> | undefined | null => {
-  if (nextPage === undefined || nextPage === null) return undefined
-  const query = decodeCursor(nextPage, endpoint)
-  if (query === undefined) return null
-  return query
+): CursorQuery => {
+  if (nextPage === undefined || nextPage === null) return { kind: "first" }
+  return decodeCursor(nextPage, endpoint)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -404,8 +414,10 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
         return { unservable: "fromBlock/toBlock" }
       }
       if (!pageSizeGuard(parsed.pageSize)) return undefined
-      const cursor = cursorQuery(parsed.nextPage, "transactions")
-      if (cursor === null) return undefined
+      const cursorResult = cursorQuery(parsed.nextPage, "transactions")
+      if (cursorResult.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorResult.kind === "invalid") return undefined
+      const cursor = cursorResult.kind === "query" ? cursorResult.query : undefined
       return {
         path: `/addresses/${parsed.address}/transactions`,
         ...(cursor === undefined ? {} : { query: cursor }),
@@ -454,8 +466,10 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
         return { unservable: "contract" }
       }
       if (!pageSizeGuard(parsed.pageSize)) return undefined
-      const cursor = cursorQuery(parsed.nextPage, "token-transfers")
-      if (cursor === null) return undefined
+      const cursorResult = cursorQuery(parsed.nextPage, "token-transfers")
+      if (cursorResult.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorResult.kind === "invalid") return undefined
+      const cursor = cursorResult.kind === "query" ? cursorResult.query : undefined
       return {
         path: `/addresses/${parsed.address}/token-transfers`,
         // One token type per GET, and the canonical method has no type
@@ -535,8 +549,10 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
       // The cursor identity is address-scoped: a cursor from the
       // per-transaction list must never be sent to this endpoint (and
       // vice versa) — the keyset shapes overlap but the scopes differ.
-      const cursor = cursorQuery(parsed.nextPage, "internal-transactions-by-address")
-      if (cursor === null) return undefined
+      const cursorResult = cursorQuery(parsed.nextPage, "internal-transactions-by-address")
+      if (cursorResult.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorResult.kind === "invalid") return undefined
+      const cursor = cursorResult.kind === "query" ? cursorResult.query : undefined
       return {
         path: `/addresses/${parsed.address}/internal-transactions`,
         ...(cursor === undefined ? {} : { query: cursor }),
@@ -568,8 +584,10 @@ export const BLOCKSCOUT_TRANSLATIONS: readonly MethodTranslation[] = [
       if (parsed === undefined) return undefined
       if (chainIdFor(chain) === undefined) return undefined
       if (!pageSizeGuard(parsed.pageSize)) return undefined
-      const cursor = cursorQuery(parsed.nextPage, "internal-transactions-by-transaction")
-      if (cursor === null) return undefined
+      const cursorResult = cursorQuery(parsed.nextPage, "internal-transactions-by-transaction")
+      if (cursorResult.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorResult.kind === "invalid") return undefined
+      const cursor = cursorResult.kind === "query" ? cursorResult.query : undefined
       return {
         path: `/transactions/${parsed.transactionHash}/internal-transactions`,
         ...(cursor === undefined ? {} : { query: cursor }),

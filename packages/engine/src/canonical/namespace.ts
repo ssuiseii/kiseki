@@ -59,6 +59,10 @@ export type MethodTranslation = {
   /**
    * Canonical params → upstream params. `undefined` = invalid canonical
    * params (client error) → domain error entry, NOT a capability mismatch.
+   * `unservableRequest(detail)` = valid params this upstream cannot
+   * represent → the item regroups to another upstream, no request sent,
+   * exactly like an HTTP builder returning `{ unservable }`. `detail`
+   * names the offending FIELD, never a value.
    *
    * The return value becomes the JSON-RPC `params` field VERBATIM (pool.ts
    * `buildRequests`), so it takes whatever shape the provider documents: an
@@ -141,6 +145,31 @@ export const isHttpPlanDone = (value: unknown): value is HttpPlanDone => {
   if (!("done" in value)) return false
   return value.done === true
 }
+
+const UNSERVABLE_REQUEST: unique symbol = Symbol("kiseki.unservableRequest")
+
+/**
+ * A JSON-RPC translation's `mapRequest` returning this declares the
+ * canonical params valid but not representable by this upstream — the
+ * JSON-RPC counterpart of an HTTP builder's `{ unservable }`. The item
+ * regroups to another upstream instead of failing, and no request is
+ * sent. Branded with a symbol so a legitimate upstream params object
+ * can never be mistaken for the signal.
+ */
+export type UnservableRequest = {
+  readonly [UNSERVABLE_REQUEST]: true
+  readonly unservable: string
+}
+
+/** Build the unservable signal for `mapRequest`; `detail` names the params. */
+export const unservableRequest = (detail: string): UnservableRequest => ({
+  [UNSERVABLE_REQUEST]: true,
+  unservable: detail,
+})
+
+/** Type guard for the unservable signal (`UnservableRequest`). */
+export const isUnservableRequest = (value: unknown): value is UnservableRequest =>
+  typeof value === "object" && value !== null && UNSERVABLE_REQUEST in value
 
 /** What an HTTP translation's request builder sends: one GET to this path. */
 export type HttpRequestDescriptor = {
@@ -875,7 +904,7 @@ export const priceNotAvailable = (contract: string, chain: string): JsonRpcError
  */
 export const unservableParams = (method: string, detail?: string): JsonRpcError => ({
   code: ERROR_INTERNAL,
-  message: "params not servable by upstream",
+  message: "params cannot be served by this provider",
   data: detail === undefined ? { method } : { method, detail },
 })
 

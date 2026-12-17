@@ -103,13 +103,20 @@ export const chunkWidthFor = (
   } else if (
     profile?.maxResults !== null &&
     profile?.maxResults !== undefined &&
-    estimatedLogsPerBlock !== undefined &&
-    estimatedLogsPerBlock > 0
+    estimatedLogsPerBlock !== undefined
   ) {
-    blockCap = Math.max(
-      1,
-      Math.floor((profile.maxResults * DENSITY_SAFETY_FACTOR) / estimatedLogsPerBlock),
-    )
+    // A measured density of exactly 0 is evidence, not ignorance: the
+    // sampled chunks returned no logs, so the result cap does not bind
+    // and the chunk may go to the global cap. Treating 0 as unknown
+    // would pin empty filters at the 10-block start forever. A later
+    // dense stretch is still handled by limit-error splitting.
+    blockCap =
+      estimatedLogsPerBlock > 0
+        ? Math.max(
+            1,
+            Math.floor((profile.maxResults * DENSITY_SAFETY_FACTOR) / estimatedLogsPerBlock),
+          )
+        : MAX_CHUNK_BLOCKS
     if (profile.unknownRangeLimit === true) {
       blockCap = Math.min(blockCap, UNKNOWN_RANGE_LIMIT_CHUNK_CAP)
     }

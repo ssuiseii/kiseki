@@ -2,7 +2,7 @@
  * Gateway HTTP surface: the -32601 pre-flight restore.
  *
  * A method no configured provider covers on the chain is rejected with
- * -32601 ("method not supported by any configured upstream",
+ * -32601 ("<method> is not supported on <chain>",
  * data {chain, method, cap: "method"}) before any upstream call and
  * before any quota is charged (Bun repo, confirmed 6 Dec 2026).
  * -32006 stays for providers that cover the method
@@ -19,7 +19,7 @@ import {
 import { createApp } from "../src/server.js"
 import type { GatewayConfig } from "../src/config.js"
 
-type AttemptBehaviour = "success" | "sick" | "unsupported"
+type AttemptBehaviour = "success" | "sick" | "unsupported" | "unsupported-params"
 
 function makeEngine(behaviour: AttemptBehaviour = "success"): {
   engine: KisekiEngine
@@ -39,15 +39,22 @@ function makeEngine(behaviour: AttemptBehaviour = "success"): {
       calls += 1
       const method = group.items[0]?.method ?? ""
       if (behaviour === "sick") return { kind: "sick", retryAtMs: 0 }
-      if (behaviour === "unsupported") {
+      if (behaviour === "unsupported" || behaviour === "unsupported-params") {
         return {
           kind: "unsupported",
           items: [
             {
               originalIndex: 0,
               method,
-              cap: "method",
-              providerError: { code: -32601, message: "Method not found" },
+              cap: behaviour === "unsupported-params" ? "params" : "method",
+              providerError:
+                behaviour === "unsupported-params"
+                  ? {
+                      code: -32603,
+                      message: "params cannot be served by this provider",
+                      data: { method, detail: "contract" },
+                    }
+                  : { code: -32601, message: "Method not found" },
             },
           ],
         }
@@ -110,7 +117,7 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.error.code).toBe(-32601)
-    expect(json.error.message).toBe("method not supported by any configured upstream")
+    expect(json.error.message).toBe("kiseki_getTokenPrice is not supported on ethereum")
     expect(json.error.data).toEqual({ chain: "ethereum", method: "kiseki_getTokenPrice", cap: "method" })
     expect(attempts()).toBe(0)
   })
@@ -140,7 +147,7 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.error.code).toBe(-32006)
-    expect(json.error.message).toBe("no healthy provider")
+    expect(json.error.message).toBe("no healthy provider for eth_blockNumber on ethereum right now")
     expect(attempts()).toBe(1)
   })
 
@@ -155,7 +162,29 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.error.code).toBe(-32006)
-    expect(json.error.message).toBe("no healthy provider")
+    expect(json.error.message).toBe("no healthy provider for eth_blockNumber on ethereum right now")
+  })
+
+  test("a params-unsupported outcome says the params are unsupported, not unhealthy", async () => {
+    const { engine } = makeEngine("unsupported-params")
+    const app = createApp(engine, makeConfig())
+    const { status, json } = await post(app, "ethereum", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_blockNumber",
+      params: [],
+    })
+    expect(status).toBe(200)
+    expect(json.error.code).toBe(-32006)
+    expect(json.error.message).toBe(
+      "eth_blockNumber with the contract param is not supported on ethereum",
+    )
+    expect(json.error.data).toEqual({
+      chain: "ethereum",
+      method: "eth_blockNumber",
+      cap: "params",
+      unsupportedParams: ["contract"],
+    })
   })
 
   test("eth_getLogs on a chain no provider covers is -32601, without an attempt", async () => {
@@ -169,7 +198,7 @@ describe("gateway -32601 pre-flight", () => {
     })
     expect(status).toBe(200)
     expect(json.error.code).toBe(-32601)
-    expect(json.error.message).toBe("method not supported by any configured upstream")
+    expect(json.error.message).toBe("eth_getLogs is not supported on zksync")
     expect(json.error.data).toEqual({ chain: "zksync", method: "eth_getLogs", cap: "method" })
     expect(attempts()).toBe(0)
   })

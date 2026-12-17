@@ -337,8 +337,15 @@ export async function dispatchGetLogs(
     return scored.map((entry) => entry.candidate)
   }
 
-  const pickReady = (tried: ReadonlySet<string>): ChunkCandidate | undefined => {
-    const ready = eligible(tried).filter(
+  /**
+   * Candidates that can actually be picked right now: eligible, not
+   * misconfigured, holding credit (weight above 0), past any park or
+   * cooldown. Budget and width judgements must use this set, not the
+   * wider eligible set — a parked or misconfigured provider's width
+   * is not width the request can spend.
+   */
+  const readyCandidates = (tried: ReadonlySet<string>): ChunkCandidate[] =>
+    eligible(tried).filter(
       (candidate) =>
         candidate.adapter.misconfigured() === undefined &&
         candidate.adapter.weight() > 0 &&
@@ -348,6 +355,9 @@ export async function dispatchGetLogs(
           now(),
         ),
     )
+
+  const pickReady = (tried: ReadonlySet<string>): ChunkCandidate | undefined => {
+    const ready = readyCandidates(tried)
     if (ready.length === 0) return undefined
     const primary = primaryTier(ready)
     const sortedPrimary = sortCandidates(primary)
@@ -357,16 +367,7 @@ export async function dispatchGetLogs(
 
   /** Widest ready candidate, for the cold-filter probe (ignores 5% tier). */
   const pickWidestReady = (tried: ReadonlySet<string>): ChunkCandidate | undefined => {
-    const ready = eligible(tried).filter(
-      (candidate) =>
-        candidate.adapter.misconfigured() === undefined &&
-        candidate.adapter.weight() > 0 &&
-        candidate.adapter.earliestReadyAt() <= now() &&
-        !latencyTracker.isCoolingDown(
-          { chain, provider: candidate.name, method: "eth_getLogs" },
-          now(),
-        ),
-    )
+    const ready = readyCandidates(tried)
     if (ready.length === 0) return undefined
     const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
     ready.sort((a, b) => effectiveChunkWidth(b, sizing) - effectiveChunkWidth(a, sizing))
@@ -392,7 +393,7 @@ export async function dispatchGetLogs(
       ok: false,
       error: {
         code: -32005,
-        message: "all providers rate-limited",
+        message: `all providers for eth_getLogs on ${chain} are rate-limited`,
         data: { chain, method: "eth_getLogs" },
       },
       ...(retryAfterMs === undefined ? {} : { retryAfterMs: clampRetryAfter(retryAfterMs) }),
@@ -412,13 +413,13 @@ export async function dispatchGetLogs(
     ) {
       fail({
         ok: false,
-        error: { code: -32008, message: "upstream is misconfigured", data: { chain, method: "eth_getLogs" } },
+        error: { code: -32008, message: `providers for eth_getLogs on ${chain} are misconfigured`, data: { chain, method: "eth_getLogs" } },
       })
       return
     }
     fail({
       ok: false,
-      error: { code: -32006, message: "no healthy provider", data: { chain, method: "eth_getLogs" } },
+      error: { code: -32006, message: `no healthy provider for eth_getLogs on ${chain} right now`, data: { chain, method: "eth_getLogs" } },
     })
   }
 
@@ -490,8 +491,8 @@ export async function dispatchGetLogs(
     // optimistic where density is unknown — a result-capped provider
     // with no density history may still prove wide enough once the
     // probe measures it — so this rejects only provably unservable
-    // ranges; the per-chunk planning below still enforces the budget
-    // against the provider actually picked.
+    // ranges; the per-claim check below enforces the budget against
+    // the widest candidate that is actually ready to be picked.
     const budget = Math.min(maxCalls, plannedCallsTarget)
     const budgetSizing = densityHistory.sizingDensity(fingerprint) ?? density()
     const budgetEligible = eligible(new Set())
@@ -680,36 +681,55 @@ export async function dispatchGetLogs(
       provider: candidate.name,
       method: "eth_getLogs",
     })
+    // Budget check against the widest ready candidate, not the one
+    // picked for this chunk: a narrow pick (a recovery probe capped at
+    // 10 blocks, a result-capped provider at high density) must not
+    // fail a range that a wider candidate could still serve inside
+    // the planned budget. Ready, not merely eligible: a parked,
+    // misconfigured, or cooling-down provider cannot be picked, so
+    // its width must not make an unservable range look servable and
+    // burn calls before failing. The chunk itself is still sized by
+    // the picked candidate below.
+    const sizing = densityHistory.sizingDensity(fingerprint) ?? density()
+    const widest = Math.max(
+      ...readyCandidates(new Set()).map((entry) =>
+        chunkWidthFor(entry.profile, sizing, MAX_CHUNK_BLOCKS),
+      ),
+    )
+    const remainingBlocks = toBlock - nextBlock + 1
+    const callsNeeded = Math.ceil(remainingBlocks / Math.max(1, widest))
+    const plannedRemaining = Math.min(maxCalls, plannedCallsTarget) - callsUsed
+    if (callsNeeded > plannedRemaining) {
+      fail({
+        ok: false,
+        error: {
+          code: -32602,
+          message: "eth_getLogs range exceeds the Kiseki ceiling",
+          data: {
+            reason: "call_budget_exceeded",
+            callsNeeded,
+            plannedCallsTarget,
+            maxCalls,
+            maxBlocks,
+            maxLogs,
+          },
+        },
+      })
+      return null
+    }
     const plan = planGetLogs({
       fromBlock: nextBlock,
       toBlock,
       profile: candidate.profile,
-      estimatedLogsPerBlock: densityHistory.sizingDensity(fingerprint) ?? density(),
-      maxCalls: Math.max(0, Math.min(maxCalls, plannedCallsTarget) - callsUsed),
+      estimatedLogsPerBlock: sizing,
+      maxCalls: Number.MAX_SAFE_INTEGER,
       ...(probeDue ? { maxChunkBlocks: 10 } : {}),
     })
     if (!plan.ok) {
-      if (plan.reason === "call_budget_exceeded") {
-        fail({
-          ok: false,
-          error: {
-            code: -32602,
-            message: "eth_getLogs range exceeds the Kiseki ceiling",
-            data: {
-              reason: "call_budget_exceeded",
-              callsNeeded: plan.callsNeeded,
-              maxCalls,
-              maxBlocks,
-              maxLogs,
-            },
-          },
-        })
-      } else {
-        fail({
-          ok: false,
-          error: { code: -32602, message: "invalid eth_getLogs block range" },
-        })
-      }
+      fail({
+        ok: false,
+        error: { code: -32602, message: "invalid eth_getLogs block range" },
+      })
       return null
     }
     const chunk = plan.chunks[0]!

@@ -34,6 +34,22 @@ describe("planGetLogs", () => {
     expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 9 })
   })
 
+  test("Ankr with a measured zero density: chunks widen to the 1,000-block cap", () => {
+    // Density 0 is a measurement (sampled chunks returned no logs),
+    // not a missing estimate: the result cap does not bind, so the
+    // chunk goes to the global cap instead of the 10-block start.
+    const plan = planGetLogs({
+      fromBlock: 0,
+      toBlock: 999,
+      profile: ankr,
+      estimatedLogsPerBlock: 0,
+    })
+    expect(plan.ok).toBe(true)
+    if (!plan.ok) return
+    expect(plan.chunks).toHaveLength(1)
+    expect(plan.chunks[0]).toEqual({ fromBlock: 0, toBlock: 999 })
+  })
+
   test("Ankr dense with an estimate: result cap binds through density", () => {
     // 9,638 logs in 10 blocks ≈ 964 logs/block → floor(10000 * 0.7 / 964) = 7.
     const plan = planGetLogs({

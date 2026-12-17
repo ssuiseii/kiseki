@@ -48,6 +48,22 @@ const ERROR_MISCONFIGURED = -32008
 const ERROR_AMBIGUOUS = -32007
 
 /**
+ * Error messages name the method and the chain in the message itself,
+ * not only in `data`: a client (often an agent) reading just the
+ * message must be able to tell what is unsupported, where, and whether
+ * retrying can help. Codes and `data` stay stable for programmatic
+ * handling.
+ */
+const methodUnsupportedMessage = (method: string, chain: string): string =>
+  `${method} is not supported on ${chain}`
+const noHealthyProviderMessage = (method: string, chain: string): string =>
+  `no healthy provider for ${method} on ${chain} right now`
+const paramsUnsupportedMessage = (method: string, chain: string, details: string[]): string =>
+  details.length === 0
+    ? `${method} with these params is not supported on ${chain}`
+    : `${method} with the ${details.join(" / ")} ${details.length === 1 ? "param" : "params"} is not supported on ${chain}`
+
+/**
  * Head cache: archive eligibility needs the chain head
  * (`head - fromBlock <= depth`), and the head barely moves within 2
  * seconds, so one `eth_blockNumber` serves every `eth_getLogs` in
@@ -236,7 +252,7 @@ async function fetchHeadBlock(
   }
   return {
     ok: false,
-    response: jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method: "eth_blockNumber" }),
+    response: jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage("eth_blockNumber", chain), { chain, method: "eth_blockNumber" }),
   }
 }
 
@@ -283,7 +299,7 @@ async function handleGetLogs(
   // whether the method is covered at all, and a runtime note does not
   // change what is configured.
   if (buildCandidates(engine, chain, null, 0, false).length === 0) {
-    return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
+    return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, methodUnsupportedMessage("eth_getLogs", chain), {
       chain,
       method: "eth_getLogs",
       cap: "method",
@@ -392,7 +408,7 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
       covering.push({ name: provider.name, adapter: candidate })
     }
     if (covering.length === 0) {
-      return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, "method not supported by any configured upstream", {
+      return jsonRpcError(id, ERROR_METHOD_UNSUPPORTED, methodUnsupportedMessage(method, chain), {
         chain,
         method,
         cap: "method",
@@ -419,7 +435,7 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
     let head: number | null = null
     if (historicalBlock !== null) {
       if (eligible.length === 0) {
-        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+        return jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage(method, chain), { chain, method })
       }
       const headResult = await fetchHeadBlock(engine, chain, id, headCache)
       if (!headResult.ok) return headResult.response
@@ -442,17 +458,18 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
         )
       })
       if (depthEligible.length === 0) {
-        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", {
-          chain,
-          method,
-          cap: "archive",
-        })
+        return jsonRpcError(
+          id,
+          ERROR_NO_PROVIDER,
+          `${method} at that block needs archive depth on ${chain} that no configured provider reaches`,
+          { chain, method, cap: "archive" },
+        )
       }
       eligible = depthEligible
     }
     const selected = eligible[0]
     if (selected === undefined) {
-      return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+      return jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage(method, chain), { chain, method })
     }
     const adapter = selected.adapter
     const outcome = await adapter.attempt(
@@ -484,19 +501,49 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
       case "success":
       case "domain_error": {
         const entry = outcome.entries[0]
-        if (entry === undefined) return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider")
+        if (entry === undefined) return jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage(method, chain), { chain, method })
         return entry.ok
           ? Response.json({ jsonrpc: "2.0", id, result: entry.result })
           : jsonRpcError(id, entry.error.code, entry.error.message, entry.error.data)
       }
       case "rate_limited":
-        return jsonRpcError(id, ERROR_RATE_LIMITED, "all providers rate-limited")
+        return jsonRpcError(id, ERROR_RATE_LIMITED, `all providers for ${method} on ${chain} are rate-limited`, { chain, method })
       case "sick":
-        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider")
+        return jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage(method, chain), { chain, method })
       case "misconfigured":
-        return jsonRpcError(id, ERROR_MISCONFIGURED, "provider is misconfigured")
-      case "unsupported":
-        return jsonRpcError(id, ERROR_NO_PROVIDER, "no healthy provider", { chain, method })
+        return jsonRpcError(id, ERROR_MISCONFIGURED, `providers for ${method} on ${chain} are misconfigured`, { chain, method })
+      case "unsupported": {
+        // Every provider regrouped this item: if the regroups were
+        // about the params, say so — retrying cannot help. Otherwise
+        // the providers that claim the method cannot serve it right
+        // now, which a later retry may fix.
+        const paramsOnly =
+          outcome.items.length > 0 && outcome.items.every((item) => item.cap === "params")
+        // Name the offending param(s): "these params" alone leaves the
+        // caller guessing which field to change. Each regroup item's
+        // provider error carries the field name in its data.detail.
+        const details = [
+          ...new Set(
+            outcome.items.flatMap((item) => {
+              const data = item.providerError.data
+              return typeof data === "object" && data !== null && "detail" in data && typeof data.detail === "string"
+                ? [data.detail]
+                : []
+            }),
+          ),
+        ]
+        return paramsOnly
+          ? jsonRpcError(id, ERROR_NO_PROVIDER, paramsUnsupportedMessage(method, chain, details), {
+              chain,
+              method,
+              cap: "params",
+              ...(details.length === 0 ? {} : { unsupportedParams: details }),
+            })
+          : jsonRpcError(id, ERROR_NO_PROVIDER, noHealthyProviderMessage(method, chain), {
+              chain,
+              method,
+            })
+      }
       case "ambiguous":
         return jsonRpcError(id, ERROR_AMBIGUOUS, "broadcast state unknown")
     }

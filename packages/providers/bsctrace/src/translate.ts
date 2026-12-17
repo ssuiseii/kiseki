@@ -379,33 +379,80 @@ const parseObjectBody = <T>(body: unknown, dataSchema: z.ZodType<T>): T => {
 const BSCTRACE_DEFAULT_PAGE_SIZE = 50
 const BSCTRACE_MAX_PAGE_SIZE = 500
 
-const encodeCursor = (endpoint: string, page: number): string =>
-  Buffer.from(JSON.stringify({ endpoint, page }), "utf8").toString("base64url")
+/**
+ * The asset-transfer lists serve only the newest 500 items of a history
+ * (measured 2026-12-14 on both the external and the ERC-20 list: a page
+ * crossing item 500 answers short, a page starting past it answers empty
+ * with a success code, while `total_num` still reports the full count).
+ * A page starting at or past item 500 is therefore unservable here and
+ * regroups instead of fetching an empty page that would read as the end
+ * of the history.
+ */
+const BSCTRACE_LIST_WINDOW = 500
 
-/** Decode a canonical `nextPage` back into a page number, or `undefined`. */
-const decodeCursor = (nextPage: string, endpoint: string): number | undefined => {
+const pageStartsPastWindow = (page: number, pageSize: number): boolean =>
+  (page - 1) * pageSize >= BSCTRACE_LIST_WINDOW
+
+/**
+ * An empty page while `total_num` says items remain at this page's offset
+ * contradicts the upstream's own count. Answering it would present a
+ * truncated history as complete, so the mapping fails instead.
+ */
+const assertPageNotEmptyWhileTotalRemains = (
+  listLength: number,
+  page: number,
+  pageSize: number,
+  totalNum: number,
+): void => {
+  if (listLength === 0 && (page - 1) * pageSize < totalNum) {
+    throw new Error("bsctrace answered an empty page while its total says items remain")
+  }
+}
+
+const encodeCursor = (endpoint: string, page: number): string =>
+  Buffer.from(JSON.stringify({ ns: "bsctrace", endpoint, page }), "utf8").toString("base64url")
+
+/**
+ * What a canonical `nextPage` means here: a page of this provider's
+ * listing, a cursor another provider issued (valid params this upstream
+ * cannot continue — the item regroups to the issuer), or neither
+ * (invalid params). Cursors issued before the `ns` field existed carry
+ * no namespace; the legacy shape `{ endpoint, page }` is this provider's,
+ * while a legacy `{ endpoint, cursor }` object is another provider's
+ * keyset cursor.
+ */
+type CursorPage =
+  | { kind: "page"; page: number }
+  | { kind: "foreign" }
+  | { kind: "invalid" }
+
+const decodeCursor = (nextPage: string, endpoint: string): CursorPage => {
   let parsed: unknown
   try {
     parsed = JSON.parse(Buffer.from(nextPage, "base64url").toString("utf8"))
   } catch {
-    return undefined
+    return { kind: "invalid" }
   }
-  if (!isRecord(parsed)) return undefined
-  if (parsed["endpoint"] !== endpoint) return undefined
+  if (!isRecord(parsed)) return { kind: "invalid" }
+  const ns = parsed["ns"]
+  if (typeof ns === "string" && ns !== "bsctrace") return { kind: "foreign" }
+  if (ns === undefined && "cursor" in parsed) return { kind: "foreign" }
+  if (parsed["endpoint"] !== endpoint) return { kind: "invalid" }
   const page = parsed["page"]
-  if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return undefined
-  return page
+  if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return { kind: "invalid" }
+  return { kind: "page", page }
 }
 
 /**
- * Resolve the page for a list request: no `nextPage` → page 1; a decodable
- * one → its page; anything else → `undefined` (invalid params, no fetch).
+ * Resolve the page for a list request: no `nextPage` → page 1; an own
+ * cursor → its page; a foreign cursor → regroup; anything else →
+ * invalid params, no fetch.
  */
 const pageFromCursor = (
   nextPage: string | null | undefined,
   endpoint: string,
-): number | undefined => {
-  if (nextPage === undefined || nextPage === null) return 1
+): CursorPage => {
+  if (nextPage === undefined || nextPage === null) return { kind: "page", page: 1 }
   return decodeCursor(nextPage, endpoint)
 }
 
@@ -533,9 +580,14 @@ export const BSCTRACE_TRANSLATIONS: readonly MethodTranslation[] = [
         return { unservable: "fromBlock/toBlock" }
       }
       if (!pageSizeGuard(parsed.pageSize)) return undefined
-      const page = pageFromCursor(parsed.nextPage, "transactions")
-      if (page === undefined) return undefined
+      const cursorPage = pageFromCursor(parsed.nextPage, "transactions")
+      if (cursorPage.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorPage.kind === "invalid") return undefined
+      const page = cursorPage.page
       const pageSize = parsed.pageSize ?? BSCTRACE_DEFAULT_PAGE_SIZE
+      if (pageStartsPastWindow(page, pageSize)) {
+        return { unservable: "nextPage beyond the 500-item list window" }
+      }
       return {
         path: "/tx/getAssetTransferByAddress",
         query: {
@@ -550,9 +602,11 @@ export const BSCTRACE_TRANSLATIONS: readonly MethodTranslation[] = [
       const parsed = parseListBody(result, transactionItemSchema)
       const canonicalParams = parseCanonicalParams("kiseki_getTransactionsByAddress", params)
       if (canonicalParams === undefined) throw new Error("missing canonical params")
-      const page = pageFromCursor(canonicalParams.nextPage, "transactions")
-      if (page === undefined) throw new Error("missing canonical params")
+      const cursorPage = pageFromCursor(canonicalParams.nextPage, "transactions")
+      if (cursorPage.kind !== "page") throw new Error("missing canonical params")
+      const page = cursorPage.page
       const pageSize = canonicalParams.pageSize ?? BSCTRACE_DEFAULT_PAGE_SIZE
+      assertPageNotEmptyWhileTotalRemains(parsed.list.length, page, pageSize, parsed.total_num)
 
       return {
         chain,
@@ -591,9 +645,14 @@ export const BSCTRACE_TRANSLATIONS: readonly MethodTranslation[] = [
         return { unservable: "contract" }
       }
       if (!pageSizeGuard(parsed.pageSize)) return undefined
-      const page = pageFromCursor(parsed.nextPage, "token-transfers")
-      if (page === undefined) return undefined
+      const cursorPage = pageFromCursor(parsed.nextPage, "token-transfers")
+      if (cursorPage.kind === "foreign") return { unservable: "nextPage" }
+      if (cursorPage.kind === "invalid") return undefined
+      const page = cursorPage.page
       const pageSize = parsed.pageSize ?? BSCTRACE_DEFAULT_PAGE_SIZE
+      if (pageStartsPastWindow(page, pageSize)) {
+        return { unservable: "nextPage beyond the 500-item list window" }
+      }
       return {
         path: "/tx/getAssetTransferByAddress",
         // One token type per GET, and the canonical method has no type
@@ -612,9 +671,11 @@ export const BSCTRACE_TRANSLATIONS: readonly MethodTranslation[] = [
       const parsed = parseListBody(result, assetTransferItemSchema)
       const canonicalParams = parseCanonicalParams("kiseki_getTokenTransfers", params)
       if (canonicalParams === undefined) throw new Error("missing canonical params")
-      const page = pageFromCursor(canonicalParams.nextPage, "token-transfers")
-      if (page === undefined) throw new Error("missing canonical params")
+      const cursorPage = pageFromCursor(canonicalParams.nextPage, "token-transfers")
+      if (cursorPage.kind !== "page") throw new Error("missing canonical params")
+      const page = cursorPage.page
       const pageSize = canonicalParams.pageSize ?? BSCTRACE_DEFAULT_PAGE_SIZE
+      assertPageNotEmptyWhileTotalRemains(parsed.list.length, page, pageSize, parsed.total_num)
 
       return {
         chain,

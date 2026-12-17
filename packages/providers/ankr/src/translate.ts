@@ -12,6 +12,7 @@ import {
   parseCanonicalParams,
   priceNotAvailable,
   sortCanonicalNewestFirst,
+  unservableRequest,
   type MethodTranslation,
 } from "@kiseki/engine"
 import { z } from "zod"
@@ -312,6 +313,47 @@ const blockBound = (value: string | undefined): string | undefined | null => {
  * first element). That is server behaviour, not the documented contract — do
  * not rely on it.
  */
+/**
+ * The canonical `nextPage` wraps Ankr's `pageToken` in a namespaced
+ * envelope so every provider can tell its own cursors from another
+ * provider's: a foreign cursor is valid params this upstream cannot
+ * continue, and the item regroups to the issuer instead of sending the
+ * foreign string upstream as a page token. A `nextPage` that is not an
+ * envelope is a token issued before the envelope existed and is sent
+ * verbatim.
+ */
+const encodeCursor = (token: string): string =>
+  Buffer.from(JSON.stringify({ ns: "ankr", token }), "utf8").toString("base64url")
+
+type CursorToken =
+  | { kind: "token"; token: string }
+  | { kind: "foreign" }
+  | { kind: "invalid" }
+
+const decodeCursor = (nextPage: string): CursorToken => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.from(nextPage, "base64url").toString("utf8"))
+  } catch {
+    return { kind: "token", token: nextPage }
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { kind: "token", token: nextPage }
+  }
+  const record = parsed as Record<string, unknown>
+  const ns = record["ns"]
+  if (typeof ns === "string" && ns !== "ankr") return { kind: "foreign" }
+  if (ns === undefined && "endpoint" in record) return { kind: "foreign" }
+  if (ns !== "ankr") return { kind: "token", token: nextPage }
+  const token = record["token"]
+  if (typeof token !== "string" || token === "") return { kind: "invalid" }
+  return { kind: "token", token }
+}
+
+/** Wrap an upstream page token for the canonical result, or `null` at the end. */
+const nextPageFor = (token: string | undefined): string | null =>
+  token === undefined || token === "" ? null : encodeCursor(token)
+
 export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
   {
     canonical: "kiseki_getTokenTransfers",
@@ -326,19 +368,41 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
       const toBlock = blockBound(parsed.toBlock)
       if (fromBlock === null || toBlock === null) return undefined
 
+      // ankr_getTokenTransfers has no contract filter parameter: its
+      // documented params are address, blockchain, block/timestamp
+      // bounds, and paging. Sending a contractAddress field is silently
+      // ignored upstream, which would return transfers of every token
+      // as if the filter had applied. Declare the filtered request
+      // unservable so it regroups instead of answering wrongly.
+      //
+      // Future work, if contract-filtered transfers are ever needed on
+      // chains only this provider serves: serve them by over-fetching
+      // upstream pages (pageSize up to 10000, descOrder for newest
+      // first), filtering to the contract, and continuing until the
+      // canonical page fills or the upstream is exhausted, with a
+      // cursor carrying the upstream page token plus the offset inside
+      // that page. That needs multi-fetch support in the pool; a
+      // single-shot mapResponse filter would return short or empty
+      // pages that still claim a next page.
+      if (parsed.contract !== undefined) return unservableRequest("contract")
+
+      const cursor =
+        parsed.nextPage === undefined || parsed.nextPage === null
+          ? undefined
+          : decodeCursor(parsed.nextPage)
+      if (cursor?.kind === "foreign") return unservableRequest("nextPage")
+      if (cursor?.kind === "invalid") return undefined
+
       return {
         blockchain,
         // Ankr accepts a string or an array; a single address is the common case.
         address: parsed.address,
-        ...(parsed.contract === undefined ? {} : { contractAddress: parsed.contract }),
         ...(fromBlock === undefined ? {} : { fromBlock }),
         ...(toBlock === undefined ? {} : { toBlock }),
         // Ankr's ceiling (10000) is above the canonical max (1000): no guard.
         ...(parsed.pageSize === undefined ? {} : { pageSize: parsed.pageSize }),
-        // The canonical cursor is opaque and IS Ankr's pageToken verbatim.
-        ...(parsed.nextPage === undefined || parsed.nextPage === null
-          ? {}
-          : { pageToken: parsed.nextPage }),
+        // The canonical cursor wraps Ankr's pageToken in a namespaced envelope.
+        ...(cursor === undefined ? {} : { pageToken: cursor.token }),
       }
     },
     mapResponse: (result, _params, chain) => {
@@ -364,7 +428,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
               : { timestamp: instantFromUnixSeconds(transfer.timestamp) }),
           })),
         ),
-        nextPage: parsed.nextPageToken ?? null,
+        nextPage: nextPageFor(parsed.nextPageToken),
       }
     },
   },
@@ -382,6 +446,13 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
       const toBlock = blockBound(parsed.toBlock)
       if (fromBlock === null || toBlock === null) return undefined
 
+      const cursor =
+        parsed.nextPage === undefined || parsed.nextPage === null
+          ? undefined
+          : decodeCursor(parsed.nextPage)
+      if (cursor?.kind === "foreign") return unservableRequest("nextPage")
+      if (cursor?.kind === "invalid") return undefined
+
       return {
         blockchain,
         address: parsed.address,
@@ -391,9 +462,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
         ...(toBlock === undefined ? {} : { toBlock }),
         // Ankr's ceiling is above the canonical max (1000): no guard needed.
         ...(parsed.pageSize === undefined ? {} : { pageSize: parsed.pageSize }),
-        ...(parsed.nextPage === undefined || parsed.nextPage === null
-          ? {}
-          : { pageToken: parsed.nextPage }),
+        ...(cursor === undefined ? {} : { pageToken: cursor.token }),
       }
     },
     mapResponse: (result, _params, chain) => {
@@ -422,7 +491,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
                 }),
           })),
         ),
-        nextPage: parsed.nextPageToken ?? null,
+        nextPage: nextPageFor(parsed.nextPageToken),
       }
     },
   },
@@ -507,6 +576,13 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
         return undefined
       }
 
+      const cursor =
+        parsed.nextPage === undefined || parsed.nextPage === null
+          ? undefined
+          : decodeCursor(parsed.nextPage)
+      if (cursor?.kind === "foreign") return unservableRequest("nextPage")
+      if (cursor?.kind === "invalid") return undefined
+
       return {
         blockchain,
         walletAddress: parsed.owner,
@@ -514,9 +590,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
         // object is rejected with -32602 (verified live).
         ...(parsed.contract === undefined ? {} : { filter: [{ [parsed.contract]: [] }] }),
         ...(parsed.pageSize === undefined ? {} : { pageSize: parsed.pageSize }),
-        ...(parsed.nextPage === undefined || parsed.nextPage === null
-          ? {}
-          : { pageToken: parsed.nextPage }),
+        ...(cursor === undefined ? {} : { pageToken: cursor.token }),
       }
     },
     mapResponse: (result, _params, chain) => {
@@ -538,7 +612,7 @@ export const ANKR_TRANSLATIONS: readonly MethodTranslation[] = [
             ? {}
             : { collection: asset.collectionName }),
         })),
-        nextPage: parsed.nextPageToken ?? null,
+        nextPage: nextPageFor(parsed.nextPageToken),
       }
     },
   },

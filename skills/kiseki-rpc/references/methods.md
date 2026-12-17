@@ -20,6 +20,8 @@ Token transfers (ERC-20 and native) for an address, newest first.
 
 Params: `address` (required), `contract` (one token contract), `fromBlock`, `toBlock`, `pageSize`, `nextPage`.
 
+The `contract` filter is accepted by the schema but no provider currently serves it: a request with `contract` set fails with `-32006` (`kiseki_getTokenTransfers with the contract param is not supported on <chain>`), deterministically — retrying the same request does not help. To get one token's transfers for an address, page this method without `contract` and keep the transfers whose `contract` field matches (native-coin transfers have no `contract` field); page until `nextPage` is `null` for a complete set. When the token and block range are known, `eth_getLogs` on the token contract with the `Transfer` topic is usually cheaper (see `getlogs.md`).
+
 ```json
 {"jsonrpc":"2.0","id":1,"method":"kiseki_getTokenTransfers",
  "params":[{"address":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
