@@ -36,6 +36,25 @@ export type ItemVerdict =
   | { kind: "result"; originalIndex: number; result: unknown }
   | { kind: "domain_error"; originalIndex: number; error: JsonRpcError }
   | { kind: "capability_mismatch"; item: UnsupportedItem }
+  /**
+   * The provider rate-limited this item inside an otherwise answered
+   * body (a per-item limit signal in a batch, not a whole-response
+   * HTTP 429). The item itself was not answered: the pool parks the
+   * key's bucket and regroups the item, exactly as a whole-response
+   * 429 regroups the group, while sibling items keep their verdicts.
+   */
+  | { kind: "rate_limited"; originalIndex: number; error: JsonRpcError }
+
+/**
+ * Provider hook: does this error prove the item was rate-limited, as
+ * opposed to answered with a domain or capability error? Rate limits
+ * are normally whole-response (HTTP 429, classified before the body
+ * is read); this hook exists for providers that report the limit per
+ * item inside an HTTP 200 batch. There is no generic fallback: limit
+ * codes are provider-specific (one provider's -32005 is another's
+ * result cap), so only the provider package may claim its own shape.
+ */
+export type RateLimitErrorMatcher = (error: JsonRpcError) => boolean
 
 export type ClassifiedBody = {
   verdicts: ItemVerdict[]
@@ -118,6 +137,35 @@ type RawEnvelope = {
   error?: unknown
 }
 
+/**
+ * One response entry, normalised: a proper envelope, or a bare error
+ * object (`{"code":…,"message":…}` with no `jsonrpc`/`id`/`result`/
+ * `error` wrapper). Some gateways answer a rate-limited batch item
+ * with the bare object in place of an envelope; it carries no id, so
+ * position is the only attribution it can ever get. A top-level entry
+ * with a numeric `code` and a string `message` and neither `result`
+ * nor `error` is never a valid JSON-RPC response entry, so reading
+ * it as an error cannot misread a result payload (payloads live
+ * under `result`).
+ */
+type ResponseEntry = {
+  envelope: RawEnvelope
+  /** The error this entry carries, when it is a bare error object. */
+  bareError?: JsonRpcError
+}
+
+const asEntry = (value: unknown): ResponseEntry | null => {
+  if (typeof value !== "object" || value === null) return null
+  const envelope = value as RawEnvelope
+  if (!("error" in envelope) && !("result" in envelope)) {
+    const bare = asError(value)
+    if (bare !== null && typeof (value as { message?: unknown }).message === "string") {
+      return { envelope, bareError: bare }
+    }
+  }
+  return { envelope }
+}
+
 const asError = (value: unknown): JsonRpcError | null => {
   if (typeof value !== "object" || value === null) return null
   const candidate = value as { code?: unknown; message?: unknown; data?: unknown }
@@ -158,6 +206,8 @@ const matchItem = (
 export type ClassifyBodyOptions = {
   /** Provider-specific signature hook. */
   matchCapability?: CapabilityErrorMatcher
+  /** Provider hook for per-item rate-limit errors inside a 200 body. */
+  matchRateLimit?: RateLimitErrorMatcher
   /** Called for each proven mismatch, so the pool can raise a runtime note. */
   onCapabilityMismatch?: (item: UnsupportedItem, cap: CapabilityCap) => void
 }
@@ -178,54 +228,78 @@ export const classifyBody = (
     return { verdicts: [], missing: [...items] }
   }
 
-  const envelopes: RawEnvelope[] = Array.isArray(parsed)
-    ? (parsed as unknown[]).filter(
-        (entry): entry is RawEnvelope => typeof entry === "object" && entry !== null,
-      )
+  const entries: ResponseEntry[] = Array.isArray(parsed)
+    ? (parsed as unknown[]).flatMap((entry) => {
+        const normalised = asEntry(entry)
+        return normalised === null ? [] : [normalised]
+      })
     : typeof parsed === "object" && parsed !== null
-      ? [parsed as RawEnvelope]
+      ? [asEntry(parsed)!]
       : []
 
-  if (envelopes.length === 0) return { verdicts: [], missing: [...items] }
+  if (entries.length === 0) return { verdicts: [], missing: [...items] }
 
   const matcher = composeMatchers(options.matchCapability)
   const single = !Array.isArray(parsed)
   const used = new Set<number>()
   const verdicts: ItemVerdict[] = []
 
-  for (const envelope of envelopes) {
-    const item = matchItem(envelope, items, used, single)
-    if (item === undefined) continue
-
-    const error = asError(envelope.error)
-    if (error !== null) {
-      used.add(item.originalIndex)
-      const cap = matcher(error, item.historical)
-      if (cap !== null) {
-        const unsupported: UnsupportedItem = {
-          originalIndex: item.originalIndex,
-          method: item.method,
-          cap,
-          providerError: error,
-        }
-        verdicts.push({ kind: "capability_mismatch", item: unsupported })
-        options.onCapabilityMismatch?.(unsupported, cap)
-      } else {
-        verdicts.push({ kind: "domain_error", originalIndex: item.originalIndex, error })
+  const classifyError = (item: GroupItem, error: JsonRpcError): void => {
+    used.add(item.originalIndex)
+    // A per-item rate limit is checked first: the item was not
+    // answered at all, so neither a capability note nor a final
+    // domain error may be derived from it.
+    if (options.matchRateLimit?.(error) === true) {
+      verdicts.push({ kind: "rate_limited", originalIndex: item.originalIndex, error })
+      return
+    }
+    const cap = matcher(error, item.historical)
+    if (cap !== null) {
+      const unsupported: UnsupportedItem = {
+        originalIndex: item.originalIndex,
+        method: item.method,
+        cap,
+        providerError: error,
       }
+      verdicts.push({ kind: "capability_mismatch", item: unsupported })
+      options.onCapabilityMismatch?.(unsupported, cap)
+    } else {
+      verdicts.push({ kind: "domain_error", originalIndex: item.originalIndex, error })
+    }
+  }
+
+  const entryError = (entry: ResponseEntry): JsonRpcError | null =>
+    entry.bareError ?? asError(entry.envelope.error)
+
+  // First pass: id-matched attribution (and the single-item positional
+  // claim). Entries that match no item are held for the passes below.
+  const unmatched: ResponseEntry[] = []
+  for (const entry of entries) {
+    const item = matchItem(entry.envelope, items, used, single)
+    if (item === undefined) {
+      unmatched.push(entry)
+      continue
+    }
+
+    const error = entryError(entry)
+    if (error !== null) {
+      classifyError(item, error)
       continue
     }
 
     // A node that answers with neither `result` nor `error` is broken, not
     // authoritative: leave the item unmatched so the caller can treat the whole
     // response as unhealthy (and never as an empty success).
-    if (!("result" in envelope)) continue
+    if (!("result" in entry.envelope)) {
+      unmatched.push(entry)
+      continue
+    }
 
     used.add(item.originalIndex)
     verdicts.push({
       kind: "result",
       originalIndex: item.originalIndex,
-      result: envelope.result,
+      result: entry.envelope.result,
     })
   }
 
@@ -239,25 +313,33 @@ export const classifyBody = (
   // broken body and retry as provider sickness. A single-item request
   // never reaches this branch: `matchItem` already claims the envelope
   // for the one item.
-  if (verdicts.length === 0 && items.length > 1 && envelopes.length === 1 && !Array.isArray(parsed)) {
-    const error = asError(envelopes[0]!.error)
+  if (verdicts.length === 0 && items.length > 1 && entries.length === 1 && !Array.isArray(parsed)) {
+    const error = entryError(entries[0]!)
     if (error !== null) {
-      for (const item of items) {
-        used.add(item.originalIndex)
-        const cap = matcher(error, item.historical)
-        if (cap !== null) {
-          const unsupported: UnsupportedItem = {
-            originalIndex: item.originalIndex,
-            method: item.method,
-            cap,
-            providerError: error,
-          }
-          verdicts.push({ kind: "capability_mismatch", item: unsupported })
-          options.onCapabilityMismatch?.(unsupported, cap)
-        } else {
-          verdicts.push({ kind: "domain_error", originalIndex: item.originalIndex, error })
-        }
-      }
+      for (const item of items) classifyError(item, error)
+    }
+  }
+
+  // Leftover error entries: an error that matches no item by id — a
+  // bare error object with no id at all, or a gateway placeholder id
+  // (every item of an oversized batch answered with `id: 0`). Such an
+  // error is about one of the still-unanswered items, and position
+  // among the leftovers is the only attribution available: id-matched
+  // items already claimed theirs in the first pass, so the leftovers
+  // line up in order. Only errors are attributed this way — a result
+  // envelope with an unmatchable id stays unmatched, because handing
+  // one item another item's result would corrupt data, while an
+  // error verdict only ever regroups or fails its own item.
+  if (unmatched.length > 0) {
+    const leftoverItems = items.filter((item) => !used.has(item.originalIndex))
+    let cursor = 0
+    for (const entry of unmatched) {
+      const error = entryError(entry)
+      if (error === null) continue
+      const item = leftoverItems[cursor]
+      if (item === undefined) break
+      cursor += 1
+      classifyError(item, error)
     }
   }
 
@@ -277,6 +359,11 @@ export const verdictToEntry = (verdict: ItemVerdict): Entry | undefined => {
         error: verdict.error,
         final: true,
       }
+    case "rate_limited":
+      // Not an entry: the pool converts a rate-limited item into a
+      // regroup (the item was never answered), so it must not cross
+      // to the router as a final error.
+      return undefined
     case "capability_mismatch":
       // `final` stays false until the router gives up.
       return {

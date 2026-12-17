@@ -5,6 +5,7 @@ import { ApiKeyState, KeyHealthState } from "../bucket.js"
 import type { BucketSpec } from "../bucket.js"
 import type { CostResolver } from "../cost.js"
 import type { CapabilityCap, CapabilityErrorMatcher } from "../capsig.js"
+import type { RateLimitErrorMatcher } from "../result.js"
 import type {
   HttpRequestDescriptor,
   HttpRequestStep,
@@ -45,6 +46,8 @@ export type ApikeyPoolOptions = {
   costFor: CostResolver
   /** Provider signature hook layered over the generic table. */
   matchCapability?: CapabilityErrorMatcher
+  /** Provider hook for per-item rate-limit errors inside a 200 body. */
+  matchRateLimit?: RateLimitErrorMatcher
   /** Providers billing per HTTP call instead of per item: the quota charge is the single most expensive item, not the sum. */
   countsBatchAsOne?: boolean
   /** Provider quirks: extra headers per token. */

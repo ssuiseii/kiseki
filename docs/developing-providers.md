@@ -160,6 +160,18 @@ Notes on the pieces:
   mismatches (route elsewhere) rather than answers. It must never
   claim an error it does not recognise — return `null` and let the
   generic matcher decide.
+- **`matchRateLimit`** is an optional second hook in `errors.ts`,
+  passed to `createPoolAdapter` alongside `matchCapability`. It
+  claims a per-item rate-limit error inside an HTTP 200 body —
+  an error entry the generic classification would otherwise surface
+  as a final domain error. Declare it only when the provider's
+  rate-limit shape inside a successful body was measured live:
+  rate-limit codes are provider-specific (one provider's `-32005`
+  is another's result cap), so match on the message as well as the
+  code, and return `false` for anything unrecognised. A claimed
+  item is treated as rate-limited: the key parks and the item
+  fails over or waits, instead of failing the request. A provider
+  that declares no hook keeps the generic behaviour.
 
 ## Declaring `eth_getLogs` limits
 

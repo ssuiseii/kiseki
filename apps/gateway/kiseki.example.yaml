@@ -22,6 +22,14 @@ plugins:
     config:
       apikeys: []
       chains: ["bsc"]
+  - package: "@kiseki/chainnodes"
+    config:
+      apikeys: ["${CHAINNODES_KEY}"]
+      chains: ["ethereum", "base", "optimism"]
+  - package: "@kiseki/infura"
+    config:
+      apikeys: ["${INFURA_KEY}"]
+      chains: ["ethereum", "bsc", "arbitrum", "optimism", "polygon"]
   - package: "@kiseki/nodeflare"
     config:
       apikeys: ["${NODEFLARE_KEY}"]

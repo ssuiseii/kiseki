@@ -104,7 +104,9 @@ flowchart TB
         ankr["Ankr"]
         blockscout["Blockscout"]
         bsctrace["BSCTrace"]
+        chainnodes["Chainnodes"]
         generic["Generic"]
+        infura["Infura"]
         nodeflare["Nodeflare"]
         tatum["Tatum"]
     end
@@ -119,7 +121,9 @@ flowchart TB
     engine_layer --> ankr
     engine_layer --> blockscout
     engine_layer --> bsctrace
+    engine_layer --> chainnodes
     engine_layer --> generic
+    engine_layer --> infura
     engine_layer --> nodeflare
     engine_layer --> tatum
 
@@ -127,7 +131,9 @@ flowchart TB
     ankr --> upstream
     blockscout --> upstream
     bsctrace --> upstream
+    chainnodes --> upstream
     generic --> upstream
+    infura --> upstream
     nodeflare --> upstream
     tatum --> upstream
 ```
@@ -154,8 +160,10 @@ If no provider is ready, Kiseki waits for the earliest available provider to rec
 | Ankr       | Node RPC + Advanced API | Standard methods and 6 canonical methods on Ethereum, Base, BSC, Polygon, Arbitrum, and Optimism |
 | Blockscout | Explorer                | 9 canonical methods; see defaults.ts for supported chains                                        |
 | BSCTrace   | Explorer                | 7 canonical methods on BSC                                                                       |
+| Chainnodes | Node RPC                | Standard eth_* methods on Ethereum, Base, and Optimism                                           |
 | dRPC       | Node RPC                | Standard eth_* and trace_* methods, plus debug_traceTransaction, on Ethereum, BSC, and Optimism |
 | Generic    | JSON-RPC endpoint       | Standard methods through a configurable url_template                                             |
+| Infura     | Node RPC                | Standard eth_* methods on Ethereum, BSC, Arbitrum, Optimism, and Polygon                         |
 | Nodeflare  | Node RPC                | Standard eth_* methods, plus internal transactions by transaction, on Ethereum and BSC          |
 | Tatum      | Node RPC                | Standard eth_* and trace_* methods, plus internal transactions by transaction, on Ethereum and BSC |
 
@@ -335,7 +343,7 @@ apps/
 
 packages/
   engine/         Routing, quotas, registry, log planner/dispather, canonical-method contract
-  providers/      Alchemy, Ankr, Blockscout, BSCTrace, dRPC, generic, Nodeflare, Tatum
+  providers/      Alchemy, Ankr, Blockscout, BSCTrace, Chainnodes, dRPC, generic, Infura, Nodeflare, Tatum
   testkit/        Shared provider test harness
 ```
 

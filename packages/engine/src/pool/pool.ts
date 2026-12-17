@@ -527,9 +527,23 @@ export class ApikeyPool {
             : { kind: "misconfigured", status: misconfigured.status }
         }
         if (sawServerFailure) return { kind: "sick", retryAtMs: this.earliestReadyAt() }
+        // When no key was even tried (every key cooling down or
+        // short of the eligibility cost), the retry moment must
+        // still price this group's cost: the cost-floor-1
+        // `earliestReadyAt` can already be in the past while the
+        // bucket holds 1 credit against a 255-credit chunk, and a
+        // caller that trusts it fails fast instead of waiting for
+        // the refill that would actually serve the group.
+        const affordableAt = Math.min(
+          ...this.keys.map((key) =>
+            Math.max(key.health.readyAtMs(nowMs), key.state.readyAtCredits(eligibility, nowMs)),
+          ),
+        )
         return {
           kind: "rate_limited",
-          retryAtMs: Number.isFinite(retryAtMs) ? retryAtMs : this.earliestReadyAt(),
+          retryAtMs: Number.isFinite(retryAtMs)
+            ? Math.min(retryAtMs, affordableAt)
+            : affordableAt,
         }
       }
 
@@ -1154,6 +1168,9 @@ export class ApikeyPool {
       ...(this.options.matchCapability === undefined
         ? {}
         : { matchCapability: this.options.matchCapability }),
+      ...(this.options.matchRateLimit === undefined
+        ? {}
+        : { matchRateLimit: this.options.matchRateLimit }),
       onCapabilityMismatch: (item, cap) => {
         observer?.onCapabilityMismatch?.(this.instance, item.method, cap)
         logger.warn("capability mismatch", {
@@ -1171,6 +1188,19 @@ export class ApikeyPool {
       key.health.markFailure(now())
       observer?.onKeyAttempt?.(this.instance, key.label, "bad_body")
       return { kind: "retry", reason: "server_error" }
+    }
+    if (verdict.kind === "rate_limited") {
+      // The provider reported the limit inside a 200 body instead of
+      // a whole-response 429: same parking as the 429 path above.
+      const nowMs = now()
+      key.state.drain(nowMs)
+      key.health.markRateLimited(key.state.readyAtCredits(1, nowMs))
+      observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
+      logger.warn("apikey rate limited", {
+        upstream: this.instance,
+        apikey: key.label,
+      })
+      return { kind: "retry", reason: "rate_limited" }
     }
     if (verdict.kind === "result") return { kind: "result", result: verdict.result }
     return { kind: "verdict", verdict }
@@ -1339,6 +1369,9 @@ export class ApikeyPool {
         ...(this.options.matchCapability === undefined
           ? {}
           : { matchCapability: this.options.matchCapability }),
+        ...(this.options.matchRateLimit === undefined
+          ? {}
+          : { matchRateLimit: this.options.matchRateLimit }),
         onCapabilityMismatch: (item, cap) => {
           observer?.onCapabilityMismatch?.(this.instance, item.method, cap)
           logger.warn("capability mismatch", {
@@ -1350,7 +1383,42 @@ export class ApikeyPool {
       },
     )
 
-    if (classified.verdicts.length === 0 || classified.missing.length > 0) {
+    // Per-item rate limits inside an answered batch: the limited
+    // items were not answered, so they regroup like a capability
+    // mismatch with cap "params" (a limit proves nothing about the
+    // method, so no runtime note), while answered siblings keep
+    // their verdicts. The key is parked exactly as on a
+    // whole-response 429 — drain first, so every instance sharing
+    // the bucket sees the limit through its credit check.
+    let verdicts = classified.verdicts
+    if (verdicts.some((verdict) => verdict.kind === "rate_limited")) {
+      const nowMs = now()
+      key.state.drain(nowMs)
+      key.health.markRateLimited(key.state.readyAtCredits(1, nowMs))
+      observer?.onKeyAttempt?.(this.instance, key.label, "rate_limited")
+      logger.warn("apikey rate limited", {
+        upstream: this.instance,
+        apikey: key.label,
+      })
+      const methodByIndex = new Map(
+        rpcSend.map((outbound) => [outbound.item.originalIndex, outbound.item.method]),
+      )
+      verdicts = verdicts.map((verdict) =>
+        verdict.kind === "rate_limited"
+          ? {
+              kind: "capability_mismatch" as const,
+              item: {
+                originalIndex: verdict.originalIndex,
+                method: methodByIndex.get(verdict.originalIndex) ?? "",
+                cap: "params" as const,
+                providerError: verdict.error,
+              },
+            }
+          : verdict,
+      )
+    }
+
+    if (verdicts.length === 0 || classified.missing.length > 0) {
       // Broken or partial body: not authoritative. READ → next key; sendRaw →
       // ambiguous, because we cannot tell whether the tx was accepted.
       key.health.markFailure(now())
@@ -1367,7 +1435,7 @@ export class ApikeyPool {
       return { kind: "retry", reason: "server_error" }
     }
 
-    return { kind: "verdicts", verdicts: classified.verdicts }
+    return { kind: "verdicts", verdicts }
   }
 
   /**

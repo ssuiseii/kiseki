@@ -3,6 +3,7 @@
 import type { CoreDeps, ProviderAdapter, ProviderInstanceConfig } from "../adapter.js"
 import type { CostTable } from "../cost.js"
 import type { CapabilityErrorMatcher } from "../capsig.js"
+import type { RateLimitErrorMatcher } from "../result.js"
 import type { MethodLimitProfile } from "../limits.js"
 import type { MethodTranslation } from "../canonical/namespace.js"
 import { buildLayeredCostResolver } from "../cost.js"
@@ -12,6 +13,8 @@ import type { PoolObserver } from "./types.js"
 
 export type AdapterHooks = {
   matchCapability?: CapabilityErrorMatcher
+  /** Provider hook for per-item rate-limit errors inside a 200 body. */
+  matchRateLimit?: RateLimitErrorMatcher
   /**
    * Provider default cost table. It is the OUTERMOST layer: an instance's config
    * `costs:` overrides it, and only then do the global `defaults.costs` apply.
@@ -65,6 +68,9 @@ export const createPoolAdapter = (
     ...(hooks.matchCapability === undefined
       ? {}
       : { matchCapability: hooks.matchCapability }),
+    ...(hooks.matchRateLimit === undefined
+      ? {}
+      : { matchRateLimit: hooks.matchRateLimit }),
     countsBatchAsOne,
     ...(hooks.headers === undefined ? {} : { headers: hooks.headers }),
     ...(cfg.timeout_ms === undefined ? {} : { timeoutMs: cfg.timeout_ms }),

@@ -339,6 +339,57 @@ describe("dispatchGetLogs", () => {
     expect(clock).toBe(2000)
   })
 
+  test("bounded wait: a sole provider rate-limited mid-chunk is waited for and retried", async () => {
+    let clock = 0
+    let attempts = 0
+    const { adapter } = makeAdapter("only", (params) => {
+      attempts += 1
+      // The cold-filter probe takes the first attempt; the chunk
+      // attempt is the one that must wait out the park.
+      if (attempts <= 2) return { kind: "rate_limited", retryAtMs: 2000 }
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      toBlock: 9,
+      candidates: [candidate("only", adapter, alchemyProfile)],
+      concurrency: 1,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms
+      },
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(10)
+    expect(clock).toBe(2000)
+    expect(attempts).toBeGreaterThan(1)
+  })
+
+  test("bounded wait: a sole provider rate-limited past the wait budget fails with -32005", async () => {
+    let clock = 0
+    const { adapter } = makeAdapter("only", () => ({
+      kind: "rate_limited",
+      retryAtMs: 60_000,
+    }))
+    const result = await dispatchGetLogs({
+      ...base,
+      toBlock: 9,
+      candidates: [candidate("only", adapter, alchemyProfile)],
+      concurrency: 1,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms
+      },
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(-32005)
+    expect(clock).toBeLessThanOrEqual(30_000)
+  })
+
   test("bounded wait: a provider recovering after 30s fails fast with -32005", async () => {
     let clock = 0
     const readyAt = 60_000

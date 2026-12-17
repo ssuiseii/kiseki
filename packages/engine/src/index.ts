@@ -132,6 +132,7 @@ export type { Bucket, BucketSpec, CooldownReason, KeyHealth } from "./bucket.js"
 export { ApiKeyState, BucketRegistry, KeyHealthState, identityKey, sharedBucketKey } from "./bucket.js"
 
 export type { CapabilityCap, CapabilityErrorMatcher } from "./capsig.js"
+export type { RateLimitErrorMatcher } from "./result.js"
 export {
   RuntimeNotes,
   composeMatchers,

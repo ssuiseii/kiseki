@@ -149,7 +149,38 @@ const STATE_BLOCK_PARAM: Readonly<Record<string, number>> = {
   eth_getStorageAt: 2,
   eth_call: 1,
   eth_getBlockByNumber: 0,
+  // eth_getProof params are [address, storageKeys, block]: the block
+  // sits at index 2. Proof depth is judged by the provider's
+  // per-method profile when one is declared — several providers
+  // serve proofs only about 128 blocks back while their state depth
+  // reaches genesis — so the profile takes precedence over the
+  // instance depth in the selection below.
+  eth_getProof: 2,
 }
+
+/**
+ * Per-attempt timeout for a single-attempt request. Thirty seconds
+ * matches the chunked dispatcher's own default: some upstreams
+ * answer slowly by design (a retrying gateway can take about
+ * fourteen seconds to surface an error, and a historical proof
+ * about thirteen), and a ten-second cap cut those answers off
+ * mid-flight, classifying a servable request as a timeout.
+ */
+const SINGLE_ATTEMPT_TIMEOUT_MS = 30_000
+
+/**
+ * Group deadline for one chunked `eth_getLogs` dispatch. The
+ * dispatcher bounds a chunk's wait for a ready provider at thirty
+ * seconds, and that wait is itself bounded by this deadline, so a
+ * deadline under the wait budget silently truncates the wait: a
+ * sole rate-limited provider whose bucket refills inside the wait
+ * budget would still fail the request. Ninety seconds covers a
+ * slow first attempt, the full thirty-second bounded wait, and a
+ * retry attempt, with headroom; chunks run in parallel inside the
+ * one deadline. The dispatcher's call and log ceilings still bound
+ * how much work the deadline can be spent on.
+ */
+const GETLOGS_TIMEOUT_MS = 90_000
 
 /**
  * Candidates for `eth_getLogs` on a chain, filtered by method coverage
@@ -335,7 +366,7 @@ async function handleGetLogs(
     toBlock,
     head,
     candidates,
-    timeoutMs: 10_000,
+    timeoutMs: GETLOGS_TIMEOUT_MS,
     logger: engine.logger,
   })
   if (result.ok) return Response.json({ jsonrpc: "2.0", id, result: result.logs })
@@ -493,7 +524,7 @@ export function createApp(engine: KisekiEngine, config: GatewayConfig): Hono {
         ],
         needsArchive: false,
         idempotency: method === "eth_sendRawTransaction" ? "NON_IDEMPOTENT" : "READ",
-        timeoutMs: 10_000,
+        timeoutMs: SINGLE_ATTEMPT_TIMEOUT_MS,
       },
       { attempt: 0, logger: engine.logger, now: () => Date.now() },
     )

@@ -44,16 +44,18 @@ import type { CapabilityErrorMatcher } from "@kiseki/engine"
  *    universal limit.
  *  - `-32077 "rate limit exceeded"` is a rate limit (batch over 120
  *    items, or the team request rate). There is no `Retry-After` to
- *    read, and a per-item rate limit inside a 200 body is not
- *    reclassified by the engine today — it surfaces as a final domain
- *    error. Do not claim it here: claiming it as a capability mismatch
+ *    read. Do not claim it here: claiming it as a capability mismatch
  *    would regroup the item to another provider for a limit that
  *    belongs to this key, and claiming it as a limit would split a
- *    batch that the upstream already rejected as a whole. Reclassifying
- *    it waits until the gateway accepts client batches: the gateway
- *    sends one item per attempt today, so an over-cap body is
- *    unreachable and there is nothing to split yet. The same gap covers
- *    a single item answered -32077 for the team request rate.
+ *    batch that the upstream already rejected as a whole. The engine
+ *    reclassifies a per-item rate limit inside a 200 body only for a
+ *    provider that declares the `matchRateLimit` hook; this package
+ *    declares none, so a -32077 item still surfaces as a final domain
+ *    error. Declaring the hook waits until the gateway accepts client
+ *    batches: the gateway sends one item per attempt today, so an
+ *    over-cap body is unreachable and there is nothing to split yet.
+ *    The same reasoning covers a single item answered -32077 for the
+ *    team request rate.
  *  - `-32602` limit messages (range, result cap) belong to the limit
  *    matcher. `-32602 "block range extends beyond current head block"`,
  *    `"invalid block range params"` and `"Invalid params"` are caller

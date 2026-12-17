@@ -41,8 +41,14 @@
       "@kiseki/engine": [
         "./packages/engine/src/index.ts"
       ],
+      "@kiseki/chainnodes": [
+        "./packages/providers/chainnodes/src/index.ts"
+      ],
       "@kiseki/generic": [
         "./packages/providers/generic/src/index.ts"
+      ],
+      "@kiseki/infura": [
+        "./packages/providers/infura/src/index.ts"
       ],
       "@kiseki/nodeflare": [
         "./packages/providers/nodeflare/src/index.ts"

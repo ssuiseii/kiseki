@@ -864,9 +864,32 @@ export async function dispatchGetLogs(
           // Fail over to the next candidate (tried set already holds it).
           continue
         case "rate_limited":
-        case "sick":
-          // The pool already cooled this provider down; try the next one.
+        case "sick": {
+          // Transient: the pool already cooled this provider down.
+          // Fail over while another candidate remains eligible. When
+          // this was the last eligible candidate, the chunk is not
+          // unservable — the provider recovers at `retryAtMs` — so
+          // bounded-wait for that recovery and retry the same
+          // candidate, exactly as the no-ready-candidate path above
+          // waits instead of failing. Keeping the candidate in the
+          // tried set here would fail the chunk outright with
+          // -32006 the first time a sole provider rate-limits
+          // mid-request, however short the park.
+          if (eligible(tried).length > 0) continue
+          const waitMs = Math.min(
+            outcome.retryAtMs - now(),
+            maxWaitMs - waitedMs,
+            deadline - now(),
+          )
+          if (waitMs <= 0) {
+            failRateLimited(Math.max(0, outcome.retryAtMs - now()))
+            return
+          }
+          waitedMs += waitMs
+          await sleep(waitMs)
+          tried.delete(candidate.name)
           continue
+        }
         case "misconfigured":
           // Dropped for this request; the tried set already holds it.
           continue
