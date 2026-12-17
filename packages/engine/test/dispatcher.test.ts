@@ -451,28 +451,22 @@ describe("dispatchGetLogs", () => {
     const { adapter, calls } = makeAdapter("ankr", (params) => {
       const from = Number.parseInt(String(params.fromBlock), 16)
       const to = Number.parseInt(String(params.toBlock), 16)
-      if (to - from + 1 > 5) {
-        return {
-          kind: "domain_error",
-          entries: [
-            {
-              originalIndex: 0,
-              ok: false,
-              error: { code: -32200, message: "query exceeds max results 10000" },
-              final: true,
-            },
-          ],
-        }
-      }
       return successWith(logsFor(from, to))
     })
+    // Known density 964 logs/block sizes Ankr chunks at 7 blocks, so
+    // 100 blocks need 15 calls — provably over a 3-call budget before
+    // any upstream call is spent.
+    const filter = { address: "0x0000000000000000000000000000000000000001" }
+    const history = new DensityHistory()
+    history.record(filterFingerprint("ethereum", filter), 964)
     const result = await dispatchGetLogs({
       ...base,
       // Filtered: the unfiltered ethereum ceiling (50 blocks) must not
       // be what rejects this — the call budget must.
-      filter: { address: "0x0000000000000000000000000000000000000001" },
+      filter,
       toBlock: 99,
       candidates: [candidate("ankr", adapter, ankrProfile)],
+      densityHistory: history,
       maxCalls: 3,
     })
     expect(result.ok).toBe(false)
@@ -480,11 +474,9 @@ describe("dispatchGetLogs", () => {
     expect(result.error.code).toBe(-32602)
     const data = result.error.data as { reason: string; callsNeeded: number; maxCalls: number }
     expect(data.reason).toBe("call_budget_exceeded")
-    // 100 blocks at 10 blocks per chunk need 10 calls.
-    expect(data.callsNeeded).toBe(10)
+    expect(data.callsNeeded).toBe(15)
     expect(data.maxCalls).toBe(3)
-    // The cold probe spent 1 call before planning hit the budget.
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(0)
   })
 
   test("pre-flight log ceiling with history rejects before any call", async () => {
@@ -813,6 +805,100 @@ describe("dispatchGetLogs with the real drpc profile", () => {
     // planning, before the next chunk is sent.
     expect(calls).toHaveLength(1)
     expect(chunkRanges(calls)).toEqual([[0, 99]])
+  })
+
+  test("zero-density history widens chunks: 999 empty blocks serve in one call", async () => {
+    // A filter whose sampled chunks returned no logs has a measured
+    // density of 0. That is evidence the result cap does not bind, so
+    // chunks widen to the global cap instead of pinning at the
+    // 10-block cold start (which would need 100 calls here).
+    const { adapter, calls } = makeAdapter("ankr", () => successWith([]))
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 998,
+      candidates: [candidate("ankr", adapter, ankrProfile)],
+      densityHistory: historyWithDensity(0),
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(0)
+    expect(calls).toHaveLength(1)
+    expect(chunkRanges(calls)).toEqual([[0, 998]])
+  })
+
+  test("budget is judged at the widest candidate, not the narrow pick", async () => {
+    // Alchemy (10-block chunks, higher weight, picked first) would
+    // need 90 chunks for 900 blocks — over the planned target of 80.
+    // Ankr at density 1 needs 1 chunk, so the range fits the planned
+    // budget and must serve instead of failing on the narrow pick.
+    const alchemy = makeAlchemyAdapter("alchemy")
+    const alchemyWeighted = { ...alchemy.adapter, weight: () => 10 }
+    const ankr = makeAdapter("ankr", (params) => {
+      const from = Number.parseInt(String(params.fromBlock), 16)
+      const to = Number.parseInt(String(params.toBlock), 16)
+      return successWith(logsFor(from, to))
+    })
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 899,
+      candidates: [
+        candidate("alchemy", alchemyWeighted, alchemyProfile),
+        candidate("ankr", ankr.adapter, ankrProfile),
+      ],
+      densityHistory: historyWithDensity(1),
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.logs).toHaveLength(900)
+  })
+
+  test("a parked wide candidate does not make an unservable range look servable", async () => {
+    // Ankr is wide at density 1 but holds no credit (weight 0), so it
+    // cannot be picked. Only Alchemy is ready, at 10 blocks per chunk:
+    // 900 blocks need 90 calls, over the planned target of 80. The
+    // budget must be judged at the widest ready width and fail before
+    // any upstream call, not at the parked provider's width.
+    const alchemy = makeAlchemyAdapter("alchemy")
+    const ankr = makeAdapter(
+      "ankr",
+      (params) => {
+        const from = Number.parseInt(String(params.fromBlock), 16)
+        const to = Number.parseInt(String(params.toBlock), 16)
+        return successWith(logsFor(from, to))
+      },
+      { weight: 0 },
+    )
+    const result = await dispatchGetLogs({
+      ...base,
+      filter,
+      fromBlock: 0,
+      toBlock: 899,
+      candidates: [
+        candidate("alchemy", alchemy.adapter, alchemyProfile),
+        candidate("ankr", ankr.adapter, ankrProfile),
+      ],
+      densityHistory: historyWithDensity(1),
+      concurrency: 1,
+    })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error.code).toBe(-32602)
+    const data = result.error.data as {
+      reason: string
+      callsNeeded: number
+      plannedCallsTarget: number
+    }
+    expect(data.reason).toBe("call_budget_exceeded")
+    expect(data.callsNeeded).toBe(90)
+    expect(data.plannedCallsTarget).toBe(80)
+    expect(alchemy.calls).toHaveLength(0)
+    expect(ankr.calls).toHaveLength(0)
   })
 
   test("5% rule: drpc is excluded from initial scheduling when Ankr is present", async () => {
@@ -1155,12 +1241,13 @@ describe("dispatchGetLogs cold probe respects the result cap", () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.logs).toHaveLength(0)
-    expect(calls).toHaveLength(8)
-    const probe = calls[0]![0]!
-    expect([
-      Number.parseInt(String(probe.fromBlock), 16),
-      Number.parseInt(String(probe.toBlock), 16),
-    ]).toEqual([0, 34])
+    // The probe returns no logs, so the measured density for this
+    // filter is 0 and the remaining 65 blocks widen into one chunk.
+    expect(calls).toHaveLength(2)
+    expect(chunkRanges(calls)).toEqual([
+      [0, 34],
+      [35, 99],
+    ])
   })
 
   test("a range-capped probe is not narrowed by unfiltered density", async () => {

@@ -1,7 +1,7 @@
 import type { MisconfiguredState } from "../adapter.js"
 import { KeyHealthState } from "../bucket.js"
 import { getText, postJson, type PostJsonOptions } from "../http.js"
-import { canonicalMappingFailed, canonicalTransportUnsupported, invalidCanonicalParams, isCanonicalDomainError, isHttpPlanDone, unservableParams, type HttpRequestDescriptor, type HttpRequestResult, type HttpRequestStep, type MethodTranslation } from "../canonical/namespace.js"
+import { canonicalMappingFailed, canonicalTransportUnsupported, invalidCanonicalParams, isCanonicalDomainError, isHttpPlanDone, isUnservableRequest, unservableParams, type HttpRequestDescriptor, type HttpRequestResult, type HttpRequestStep, type MethodTranslation } from "../canonical/namespace.js"
 import { classifyBody, classifyResponse, classifyRest, verdictToEntry, type ItemVerdict } from "../result.js"
 import type { AttemptCtx, Group } from "../types/group.js"
 import type { Entry, UnsupportedItem, ProviderOutcome } from "../types/outcome.js"
@@ -164,7 +164,8 @@ export class ApikeyPool {
    * no fetch — and it must never be mistaken for a capability mismatch: the
    * upstream is fine, the request is not (namespace.ts).
    *
-   * `buildHttpRequest → { unservable }` is the third case: the params are valid
+   * `{ unservable }` (from `buildHttpRequest`, or from a JSON-RPC
+   * `mapRequest`) is the third case: the params are valid
    * but this upstream cannot represent them. The item regroups to another
    * upstream (cap `"params"`, no runtime note) instead of failing — and no
    * fetch is sent, so no quota is charged for a request that could not work.
@@ -285,6 +286,19 @@ export class ApikeyPool {
           ok: false,
           error: invalidCanonicalParams(item.method),
           final: true,
+        })
+        continue
+      }
+
+      if (isUnservableRequest(mapped)) {
+        // The JSON-RPC counterpart of an HTTP builder's `{ unservable }`:
+        // valid params this upstream cannot represent regroup instead of
+        // failing the item.
+        unservable.push({
+          originalIndex: item.originalIndex,
+          method: item.method,
+          cap: "params",
+          providerError: unservableParams(item.method, mapped.unservable),
         })
         continue
       }

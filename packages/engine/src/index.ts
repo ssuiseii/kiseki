@@ -46,6 +46,7 @@ export type {
   MethodTranslation,
   NamespaceHooks,
   TokenAmount,
+  UnservableRequest,
 } from "./canonical/namespace.js"
 export {
   CANONICAL_METHODS,
@@ -64,6 +65,7 @@ export {
   invalidCanonicalParams,
   isCanonicalDomainError,
   isCanonicalMethod,
+  isUnservableRequest,
   parseCanonicalParams,
   parseCanonicalResult,
   priceNotAvailable,
@@ -71,6 +73,7 @@ export {
   tokenAmountFromRaw,
   tokenAmountSchema,
   unservableParams,
+  unservableRequest,
 } from "./canonical/namespace.js"
 
 export { ProviderAdapterRegistry } from "./adapter-registry.js"

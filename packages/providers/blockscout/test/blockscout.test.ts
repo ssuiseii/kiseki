@@ -348,6 +348,62 @@ describe("Blockscout translations", () => {
     expect(typeof result.nextPage).toBe("string")
   })
 
+  test("a foreign cursor regroups, an own cursor round-trips", () => {
+    const encode = (value: unknown) =>
+      Buffer.from(JSON.stringify(value), "utf8").toString("base64url")
+    const tx = translation("kiseki_getTransactionsByAddress")
+    // Another provider's cursor is valid params this upstream cannot
+    // continue: regroup to the issuer instead of a final error.
+    expect(
+      tx.buildHttpRequest?.(
+        [
+          {
+            address: VITALIK,
+            nextPage: encode({ ns: "bsctrace", endpoint: "transactions", page: 2 }),
+          },
+        ],
+        "ethereum",
+      ),
+    ).toEqual({ unservable: "nextPage" })
+    expect(
+      tx.buildHttpRequest?.(
+        [{ address: VITALIK, nextPage: encode({ endpoint: "transactions", page: 2 }) }],
+        "ethereum",
+      ),
+    ).toEqual({ unservable: "nextPage" })
+    // Own namespaced and legacy keyset cursors both serve as query params.
+    const own = tx.buildHttpRequest?.(
+      [
+        {
+          address: VITALIK,
+          nextPage: encode({
+            ns: "blockscout",
+            endpoint: "transactions",
+            cursor: transactionsCursor,
+          }),
+        },
+      ],
+      "ethereum",
+    )
+    expect(own).toMatchObject({ query: { block_number: String(transactionsCursor.block_number) } })
+    const legacy = tx.buildHttpRequest?.(
+      [
+        {
+          address: VITALIK,
+          nextPage: encode({ endpoint: "transactions", cursor: transactionsCursor }),
+        },
+      ],
+      "ethereum",
+    )
+    expect(legacy).toMatchObject({
+      query: { block_number: String(transactionsCursor.block_number) },
+    })
+    // Garbage stays invalid params.
+    expect(
+      tx.buildHttpRequest?.([{ address: VITALIK, nextPage: "not-a-cursor" }], "ethereum"),
+    ).toBeUndefined()
+  })
+
   test("kiseki_getTransactionsByAddress returns newest-first, addresses lowercase", () => {
     // Upstream order is ascending (oldest first); the canonical answer must
     // be newest-first even though Blockscout natively answers newest-first.

@@ -336,6 +336,119 @@ describe("BSCTrace translations", () => {
     expect(result.transactions.map((t) => t.blockNumber)).toEqual(["0x835a787", "0x835a786"])
   })
 
+  test("list pages starting past the 500-item window are unservable, not fetched", () => {
+    // The asset-transfer lists serve only the newest 500 items (measured
+    // 2026-12-14): page 6 at size 100 starts at item 501, where the
+    // upstream answers an empty success page. The translation must regroup
+    // that page instead of fetching it.
+    const cursor = (endpoint: string, page: number) =>
+      Buffer.from(JSON.stringify({ endpoint, page }), "utf8").toString("base64url")
+    const tx = translation("kiseki_getTransactionsByAddress")
+    expect(
+      tx.buildHttpRequest?.(
+        [{ address: VALIDATOR, pageSize: 100, nextPage: cursor("transactions", 6) }],
+        "bsc",
+      ),
+    ).toEqual({ unservable: "nextPage beyond the 500-item list window" })
+    // A page crossing the window edge still serves: page 2 at size 300
+    // starts at item 301, inside the window.
+    const crossing = tx.buildHttpRequest?.(
+      [{ address: VALIDATOR, pageSize: 300, nextPage: cursor("transactions", 2) }],
+      "bsc",
+    )
+    expect(crossing).toMatchObject({ path: "/tx/getAssetTransferByAddress" })
+    const transfers = translation("kiseki_getTokenTransfers")
+    expect(
+      transfers.buildHttpRequest?.(
+        [{ address: VALIDATOR, pageSize: 500, nextPage: cursor("token-transfers", 2) }],
+        "bsc",
+      ),
+    ).toEqual({ unservable: "nextPage beyond the 500-item list window" })
+  })
+
+  test("a foreign cursor regroups instead of failing as invalid params", () => {
+    // A page-2 request can reach this provider first even when another
+    // provider issued the cursor. That is valid params this upstream
+    // cannot continue: regroup to the issuer, never a final error.
+    const encode = (value: unknown) =>
+      Buffer.from(JSON.stringify(value), "utf8").toString("base64url")
+    const tx = translation("kiseki_getTransactionsByAddress")
+    expect(
+      tx.buildHttpRequest?.(
+        [{ address: VALIDATOR, nextPage: encode({ ns: "ankr", token: "tok" }) }],
+        "bsc",
+      ),
+    ).toEqual({ unservable: "nextPage" })
+    // Legacy cursors without a namespace: the keyset shape is foreign,
+    // the page shape is this provider's and still serves.
+    expect(
+      tx.buildHttpRequest?.(
+        [
+          {
+            address: VALIDATOR,
+            nextPage: encode({ endpoint: "transactions", cursor: { block_number: 1 } }),
+          },
+        ],
+        "bsc",
+      ),
+    ).toEqual({ unservable: "nextPage" })
+    expect(
+      tx.buildHttpRequest?.(
+        [{ address: VALIDATOR, nextPage: encode({ endpoint: "transactions", page: 2 }) }],
+        "bsc",
+      ),
+    ).toMatchObject({ path: "/tx/getAssetTransferByAddress", query: { page: "2" } })
+    // Own namespaced cursor serves; garbage stays invalid params.
+    expect(
+      tx.buildHttpRequest?.(
+        [
+          {
+            address: VALIDATOR,
+            nextPage: encode({ ns: "bsctrace", endpoint: "transactions", page: 3 }),
+          },
+        ],
+        "bsc",
+      ),
+    ).toMatchObject({ query: { page: "3" } })
+    expect(
+      tx.buildHttpRequest?.([{ address: VALIDATOR, nextPage: "not-a-cursor" }], "bsc"),
+    ).toBeUndefined()
+  })
+
+  test("an empty page while the total says items remain fails instead of truncating", () => {
+    const emptyWhileTotalRemains = {
+      data: { total: 500, list: [], pageNum: 6, total_num: 73408 },
+      code: 0,
+      msg: "success",
+    }
+    const cursor = Buffer.from(
+      JSON.stringify({ endpoint: "transactions", page: 6 }),
+      "utf8",
+    ).toString("base64url")
+    expect(() =>
+      translation("kiseki_getTransactionsByAddress").mapResponse(
+        emptyWhileTotalRemains,
+        [{ address: VALIDATOR, pageSize: 100, nextPage: cursor }],
+        "bsc",
+      ),
+    ).toThrow("empty page while its total says items remain")
+    // A genuinely empty history is not a contradiction: it maps to an
+    // empty list with no further page.
+    const emptyHistory = {
+      data: { total: 0, list: [], pageNum: 1, total_num: 0 },
+      code: 0,
+      msg: "success",
+    }
+    const result = checkTranslation(
+      translation("kiseki_getTransactionsByAddress"),
+      [{ address: VALIDATOR }],
+      "bsc",
+      emptyHistory,
+    ) as { transactions: unknown[]; nextPage: string | null }
+    expect(result.transactions).toEqual([])
+    expect(result.nextPage).toBeNull()
+  })
+
   test("kiseki_getTokenTransfers strips the 32-byte padding from valueRaw", () => {
     const result = checkTranslation(
       translation("kiseki_getTokenTransfers"),

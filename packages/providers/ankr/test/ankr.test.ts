@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from "vitest"
-import { CanonicalDomainError, limitKindFor, type JsonRpcError } from "@kiseki/engine"
+import { CanonicalDomainError, isUnservableRequest, limitKindFor, type JsonRpcError } from "@kiseki/engine"
 import { checkTranslation, checkTranslationRejects } from "@kiseki/testkit"
 import { defaults } from "../src/defaults.js"
 import { matchAnkrCapability } from "../src/errors.js"
@@ -142,6 +142,24 @@ const tokenPriceResult = {
 }
 
 describe("Ankr translations", () => {
+  test("kiseki_getTokenTransfers with a contract filter is unservable, never silently unfiltered", () => {
+    // ankr_getTokenTransfers documents no contract parameter, and an
+    // undocumented contractAddress field is ignored upstream: the
+    // translation must declare the request unservable so it regroups
+    // instead of returning transfers of every token.
+    const mapped = translation("kiseki_getTokenTransfers").mapRequest!(
+      [{ address: VITALIK, contract: USDT }],
+      "ethereum",
+    )
+    expect(isUnservableRequest(mapped)).toBe(true)
+    if (isUnservableRequest(mapped)) expect(mapped.unservable).toBe("contract")
+    const unfiltered = translation("kiseki_getTokenTransfers").mapRequest!(
+      [{ address: VITALIK }],
+      "ethereum",
+    ) as Record<string, unknown>
+    expect(unfiltered).not.toHaveProperty("contractAddress")
+  })
+
   test("kiseki_getTokenTransfers returns newest-first even when Ankr answers oldest-first", () => {
     // Upstream order is ascending (oldest first); canonical order is
     // newest-first (namespace.ts), with lowercase addresses.
@@ -198,7 +216,45 @@ describe("Ankr translations", () => {
       transfersResult,
     ) as { transfers: { value: { value: string } }[]; nextPage: string | null }
     expect(result.transfers[0]!.value.value).toBe("340")
-    expect(result.nextPage).toBe("eyJldGgiOnsidG9rZW4iOiJ4In19")
+    // The canonical cursor wraps the upstream page token in a namespaced
+    // envelope; the token inside is the upstream's, verbatim.
+    expect(
+      JSON.parse(Buffer.from(result.nextPage!, "base64url").toString("utf8")),
+    ).toEqual({ ns: "ankr", token: "eyJldGgiOnsidG9rZW4iOiJ4In19" })
+  })
+
+  test("cursors round-trip, foreign cursors regroup, legacy tokens pass through", () => {
+    const tx = translation("kiseki_getTransactionsByAddress")
+    const wrapped = Buffer.from(
+      JSON.stringify({ ns: "ankr", token: "tok-page-2" }),
+      "utf8",
+    ).toString("base64url")
+    expect(
+      tx.mapRequest?.([{ address: VITALIK, nextPage: wrapped }], "ethereum"),
+    ).toMatchObject({ pageToken: "tok-page-2" })
+    // A token issued before the envelope existed is sent verbatim.
+    expect(
+      tx.mapRequest?.([{ address: VITALIK, nextPage: "tok-page-2" }], "ethereum"),
+    ).toMatchObject({ pageToken: "tok-page-2" })
+    // A cursor another provider issued regroups instead of being sent
+    // upstream as a page token.
+    const foreign = Buffer.from(
+      JSON.stringify({ ns: "bsctrace", endpoint: "transactions", page: 2 }),
+      "utf8",
+    ).toString("base64url")
+    const foreignMapped = tx.mapRequest?.([{ address: VITALIK, nextPage: foreign }], "ethereum")
+    expect(isUnservableRequest(foreignMapped)).toBe(true)
+    if (isUnservableRequest(foreignMapped)) expect(foreignMapped.unservable).toBe("nextPage")
+    const legacyForeign = Buffer.from(
+      JSON.stringify({ endpoint: "transactions", cursor: { block_number: 1 } }),
+      "utf8",
+    ).toString("base64url")
+    const legacyMapped = tx.mapRequest?.(
+      [{ address: VITALIK, nextPage: legacyForeign }],
+      "ethereum",
+    )
+    expect(isUnservableRequest(legacyMapped)).toBe(true)
+    if (isUnservableRequest(legacyMapped)) expect(legacyMapped.unservable).toBe("nextPage")
   })
 
   test("kiseki_getTransactionsByAddress maps a transaction", () => {

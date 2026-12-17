@@ -128,7 +128,7 @@ describe("gateway single-attempt archive-depth pre-flight", () => {
     const { status, json } = await post(app, "arbitrum", balanceRequest("0x1"))
     expect(status).toBe(200)
     expect(json.error.code).toBe(-32006)
-    expect(json.error.message).toBe("no healthy provider")
+    expect(json.error.message).toContain("needs archive depth on")
     expect(json.error.data).toEqual({ chain: "arbitrum", method: "eth_getBalance", cap: "archive" })
     expect(attempts("eth_blockNumber")).toBe(1)
     expect(attempts("eth_getBalance")).toBe(0)

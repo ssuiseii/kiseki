@@ -81,6 +81,7 @@ Canonical list methods return newest-first, paged by an opaque `nextPage` string
 - **Estimate before paging deep.** `kiseki_getAddressCounters` gives counts first, so you know whether the full history is 2 pages or 2,000 before you start. If it is 2,000, narrow the question (a block range, one token contract) instead of paging blindly.
 - **Use the largest page that fits the question** when you truly need everything — fewer requests — but do not request `pageSize: 1000` to read 10 items.
 - A list you stopped paging early is a partial list. Present it as partial, with the range it covers — never as the complete history.
+- **A cursor continues only the listing it came from.** If a `nextPage` request fails because the cursor can no longer be served, do not retry the same cursor: restart that stretch of history as a bounded request with `fromBlock`/`toBlock` (newest-first, so walk the bounds downward) and deduplicate by transaction hash or log identity where the ranges overlap.
 
 ## Cache what cannot change, checkpoint what takes long
 
