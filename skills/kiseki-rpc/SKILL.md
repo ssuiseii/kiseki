@@ -1,6 +1,6 @@
 ---
 name: kiseki-rpc
-description: "Send JSON-RPC requests to a running Kiseki proxy — standard eth_* methods, trace_* or debug_* on some chains, and the thirteen canonical kiseki_* methods — with copy-paste examples, per-chain coverage, and best practices for querying efficiently. Use this skill whenever you need onchain data through Kiseki, before making a Kiseki request, fetching eth_getLogs, reading many balances or contract values at once, scanning logs or history, or using any method whose name starts with kiseki_. Never guess the request format, parameter shapes, or which chains a method supports; this skill is the only source of truth, there is no other documentation available to you. Send one request at a time; batch arrays are rejected."
+description: Use this skill whenever you need on-chain data through a Kiseki JSON-RPC gateway — any kiseki_* method, eth_call, eth_getLogs, trace_* or debug_* traces, balances, token transfers, transactions, logs, NFTs, or contract state on bsc, ethereum, base and other EVM chains. Covers request format, per-chain coverage, multicall, and efficient scanning. This is the only source of truth for Kiseki request shapes — never guess params, chain names, or URL auth; batch arrays are rejected.
 ---
 
 # Use a running Kiseki proxy
